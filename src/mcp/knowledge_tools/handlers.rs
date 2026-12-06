@@ -216,7 +216,7 @@ an 'error' that is a TRANSPORT FAILURE — neither is evidence a fact is absent.
     ) -> Result<CallToolResult, McpError> {
         #[cfg(feature = "knowledge")]
         {
-            let store = self.open_quipu_store().map_err(|e| {
+            let store = self.open_quipu_store().await.map_err(|e| {
                 McpError::internal_error(format!("Failed to open knowledge graph: {e}"), None)
             })?;
 
@@ -348,7 +348,7 @@ Example: 'SELECT ?s ?p ?o WHERE { ?s ?p ?o } LIMIT 10'",
     ) -> Result<CallToolResult, McpError> {
         #[cfg(feature = "knowledge")]
         {
-            let store = self.open_quipu_store().map_err(|e| {
+            let store = self.open_quipu_store().await.map_err(|e| {
                 McpError::internal_error(format!("Failed to open knowledge graph: {e}"), None)
             })?;
 

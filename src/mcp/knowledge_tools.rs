@@ -323,15 +323,18 @@ impl BobbinMcpServer {
     }
 
     /// Open the Quipu knowledge graph store
-    pub(super) fn open_quipu_store(&self) -> Result<quipu::Store> {
+    pub(super) async fn open_quipu_store(&self) -> Result<quipu::Store> {
         let db_path = self.quipu_store_path();
-        // Ensure parent directory exists.
-        if let Some(parent) = db_path.parent() {
-            std::fs::create_dir_all(parent).context("Failed to create quipu store directory")?;
-        }
-        let mut store = quipu::Store::open(db_path.to_string_lossy().as_ref())
-            .map_err(|e| anyhow::anyhow!("Failed to open quipu store: {e}"))?;
-        self.attach_shared_embedder(&mut store);
+        let mut store = crate::serving::blocking(move || {
+            if let Some(parent) = db_path.parent() {
+                std::fs::create_dir_all(parent)
+                    .context("Failed to create quipu store directory")?;
+            }
+            quipu::Store::open(db_path.to_string_lossy().as_ref())
+                .map_err(|e| anyhow::anyhow!("Failed to open quipu store: {e}"))
+        })
+        .await?;
+        self.attach_shared_embedder(&mut store).await;
         Ok(store)
     }
 
@@ -346,7 +349,7 @@ impl BobbinMcpServer {
     /// Sharing one embedder is not just an efficiency: two ONNX sessions would
     /// mean two vector spaces, and cosine similarity across different models is
     /// a number rather than a measurement.
-    fn attach_shared_embedder(&self, store: &mut quipu::Store) {
+    async fn attach_shared_embedder(&self, store: &mut quipu::Store) {
         let config = Config::load(&Config::config_path(self.repo_root())).unwrap_or_default();
         let model_dir = match Config::model_cache_dir() {
             Ok(d) => d,
@@ -355,7 +358,7 @@ impl BobbinMcpServer {
                 return;
             }
         };
-        match Embedder::from_config(&config.embedding, &model_dir) {
+        match Embedder::cached_from_config(&config.embedding, &model_dir).await {
             Ok(embedder) => {
                 crate::knowledge::embedding::attach_embedder(store, std::sync::Arc::new(embedder));
             }

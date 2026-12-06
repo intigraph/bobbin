@@ -156,12 +156,31 @@ impl Embedder {
         }
     }
 
+    /// Share the serving model across HTTP, stateless MCP calls and webhooks.
+    /// Initialization is blocking native work, so it never runs on a Tokio worker.
+    pub async fn cached_from_config(config: &EmbeddingConfig, cache_dir: &Path) -> Result<Self> {
+        static CACHE: std::sync::LazyLock<crate::serving::ModelCache<Embedder>> =
+            std::sync::LazyLock::new(crate::serving::ModelCache::default);
+        let key = serde_json::to_string(&(
+            config,
+            cache_dir,
+            std::env::var("BOBBIN_GPU").ok(),
+            std::env::var("BOBBIN_ONNX_THREADS").ok(),
+            config.api.as_ref().and_then(|api| api.resolve_api_key()),
+        ))?;
+        let config = config.clone();
+        let cache_dir = cache_dir.to_path_buf();
+        CACHE
+            .get_or_init(key, move || Self::from_config(&config, &cache_dir))
+            .await
+    }
+
     /// Generate embeddings for a batch of texts
     pub async fn embed_batch(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>> {
         let mut out = Vec::with_capacity(texts.len());
         for chunk in texts.chunks(MAX_EMBED_BATCH) {
             let vecs = match &self.backend {
-                EmbedderBackend::Onnx(onnx) => onnx.embed_batch(chunk).map(|(vecs, _)| vecs)?,
+                EmbedderBackend::Onnx(onnx) => onnx.embed_async(chunk).await?.0,
                 EmbedderBackend::Api(api) => api.embed_batch(chunk).await?,
             };
             out.extend(vecs);
@@ -175,7 +194,7 @@ impl Embedder {
         let mut total = EmbedTiming::default();
         for chunk in texts.chunks(MAX_EMBED_BATCH) {
             let (vecs, t) = match &self.backend {
-                EmbedderBackend::Onnx(onnx) => onnx.embed_batch(chunk)?,
+                EmbedderBackend::Onnx(onnx) => onnx.embed_async(chunk).await?,
                 EmbedderBackend::Api(api) => {
                     (api.embed_batch(chunk).await?, EmbedTiming::default())
                 }
@@ -424,6 +443,16 @@ impl OnnxEmbedder {
             max_seq,
             gpu_active,
         })
+    }
+
+    async fn embed_async(self: &Arc<Self>, texts: &[&str]) -> Result<(Vec<Vec<f32>>, EmbedTiming)> {
+        let onnx = self.clone();
+        let texts: Vec<String> = texts.iter().map(|text| (*text).to_owned()).collect();
+        crate::serving::blocking(move || {
+            let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+            onnx.embed_batch(&refs)
+        })
+        .await
     }
 
     fn embed_batch(&self, texts: &[&str]) -> Result<(Vec<Vec<f32>>, EmbedTiming)> {

@@ -4,7 +4,9 @@
 //! deployment with thin CLI clients and webhook-driven indexing.
 
 pub mod client;
+mod git_pull;
 mod handlers;
+mod index_queue;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -38,6 +40,7 @@ pub struct AppState {
     /// Cached Embedder — ONNX model loaded once, reused across requests.
     /// Previously, every request loaded the model from disk (~90MB).
     pub embedder: OnceCell<Embedder>,
+    pub(crate) index_queue: Arc<crate::http::index_queue::IndexQueue>,
 }
 
 impl AppState {
@@ -46,7 +49,7 @@ impl AppState {
         self.embedder
             .get_or_try_init(|| async {
                 let model_dir = Config::model_cache_dir()?;
-                Embedder::from_config(&self.config.embedding, &model_dir)
+                Embedder::cached_from_config(&self.config.embedding, &model_dir).await
             })
             .await
     }
@@ -84,6 +87,7 @@ pub async fn run_server(repo_root: PathBuf, port: u16) -> Result<()> {
         inner_router: std::sync::OnceLock::new(),
         tags_config,
         embedder: OnceCell::new(),
+        index_queue: Arc::new(crate::http::index_queue::IndexQueue::default()),
     });
 
     let app = handlers::router(state).layer(axum::middleware::from_fn(count_http_request));
