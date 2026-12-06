@@ -66,24 +66,21 @@ async fn slow_native_work_does_not_starve_http_or_mcp_listeners() {
     let dir = tempfile::tempdir().unwrap();
     let config_path = crate::config::Config::config_path(dir.path());
     std::fs::create_dir_all(config_path.parent().unwrap()).unwrap();
-    std::fs::write(
-        &config_path,
-        toml::to_string(&crate::config::Config::default()).unwrap(),
-    )
-    .unwrap();
-    fn free_port() -> u16 {
-        std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port()
-    }
-    let http_port = free_port();
-    let mcp_port = free_port();
+    let mut config = crate::config::Config::default();
+    config.server.bind_address = Some("127.0.0.1".into());
+    std::fs::write(&config_path, toml::to_string(&config).unwrap()).unwrap();
+    // Reserve both together so the OS cannot return the same port twice.
+    let http_reservation = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let mcp_reservation = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let http_port = http_reservation.local_addr().unwrap().port();
+    let mcp_port = mcp_reservation.local_addr().unwrap().port();
+    drop((http_reservation, mcp_reservation));
     let http = tokio::spawn(crate::http::run_server(dir.path().to_path_buf(), http_port));
     let mcp = tokio::spawn(crate::mcp::run_http_server(
         dir.path().to_path_buf(),
         mcp_port,
+        None,
+        "default".into(),
     ));
     let client = reqwest::Client::new();
     let health = format!("http://127.0.0.1:{http_port}/healthz");
