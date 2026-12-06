@@ -21,6 +21,13 @@ until release-please cuts the section.
 
 [#62]: https://github.com/scbrown/bobbin/issues/62
 
+## [0.38.2](https://github.com/intigraph/bobbin/compare/v0.38.1...v0.38.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* keep HTTP and MCP responsive during index bursts ([#263](https://github.com/intigraph/bobbin/issues/263)) ([5f40ed1](https://github.com/intigraph/bobbin/commit/5f40ed170333b9a53b5dcab245dff861b571fa5b))
+
 ## [0.38.1](https://github.com/intigraph/bobbin/compare/v0.38.0...v0.38.1) (2026-11-28)
 
 
