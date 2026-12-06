@@ -35,7 +35,7 @@
       "source": "src/mcp/server.rs",
       "subject": "http://aegis.gastown.local/ontology/code/bobbin/src%2Fmcp%2Fserver.rs",
       "summary": "The MCP server advertises the tool interface; defining source is the authority for tool names, inputs and feature conditions.",
-      "source_sha256": "1d2ddd22b9e29b9ccddc875cba81e5ed1154878c4874598eb0123b94b1f79b3a",
+      "source_sha256": "c2370302450f48d96574c45cbb34f131fe33982fe286c008b780123de3f16481",
       "properties": {
         "interfaceKind": "MCP",
         "publicName": "Bobbin MCP tools"
@@ -46,7 +46,7 @@
       "source": "src/http/mod.rs",
       "subject": "http://aegis.gastown.local/ontology/code/bobbin/src%2Fhttp%2Fmod.rs",
       "summary": "The HTTP module defines the public REST service and route composition; it is distinct from the stdio MCP transport.",
-      "source_sha256": "24b6cc34852c375938cc9db7c35a77db3d8655935e80b4ad2946015eec7f4d6b",
+      "source_sha256": "eb6ed65b5deb51f32d5e068a25c6ce6ae3831e7966d0d9a2769757755ad13552",
       "properties": {
         "interfaceKind": "REST",
         "publicName": "Bobbin HTTP service"

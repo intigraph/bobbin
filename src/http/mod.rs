@@ -4,6 +4,7 @@
 //! deployment with thin CLI clients and webhook-driven indexing.
 
 pub mod client;
+mod git_pull;
 mod handlers;
 mod index_queue;
 

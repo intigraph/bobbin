@@ -101,11 +101,15 @@ async fn slow_native_work_does_not_starve_http_or_mcp_listeners() {
     let (started_tx, started_rx) = tokio::sync::oneshot::channel();
     let slow = tokio::spawn(blocking(move || {
         let _ = started_tx.send(());
-        std::thread::sleep(Duration::from_millis(400));
+        std::thread::sleep(Duration::from_secs(2));
         Ok(())
     }));
     started_rx.await.unwrap();
-    tokio::time::timeout(Duration::from_millis(200), async {
+    assert!(
+        !slow.is_finished(),
+        "native work blocked the runtime before probes could run"
+    );
+    tokio::time::timeout(Duration::from_secs(1), async {
         assert!(client.get(&health).send().await.unwrap().status().is_success());
         let response = client.post(format!("http://127.0.0.1:{mcp_port}/mcp"))
             .header("Accept", "application/json, text/event-stream")
@@ -114,6 +118,10 @@ async fn slow_native_work_does_not_starve_http_or_mcp_listeners() {
         assert!(response.status().is_success());
         assert!(response.text().await.unwrap().contains("serverInfo"));
     }).await.expect("native work blocked listener progress");
+    assert!(
+        !slow.is_finished(),
+        "probes only completed after native work ended"
+    );
     slow.await.unwrap().unwrap();
     http.abort();
     mcp.abort();

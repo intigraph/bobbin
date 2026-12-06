@@ -16,13 +16,13 @@ pub(crate) async fn blocking<T: Send + 'static>(
 ) -> Result<T> {
     let permit = tokio::time::timeout(ADMISSION_TIMEOUT, BLOCKING.clone().acquire_owned())
         .await
-        .context("embedding worker admission timed out")??;
+        .context("blocking worker admission timed out")??;
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         work()
     })
     .await
-    .context("blocking embedding worker failed")?
+    .context("blocking worker failed")?
 }
 
 /// One live model configuration per serving process. Configuration changes

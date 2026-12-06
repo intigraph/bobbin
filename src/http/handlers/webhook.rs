@@ -322,22 +322,7 @@ pub(super) async fn webhook_push(
             while let Some(repo) = state.index_queue.next() {
                 let source_dir = state.repo_root.join("repos").join(&repo);
                 let result = async {
-                    // The child is killed on timeout/drop, so neither network git
-                    // nor a dropped request can monopolize a request worker.
-                    let output = tokio::time::timeout(
-                        std::time::Duration::from_secs(30),
-                        tokio::process::Command::new("git")
-                            .args(["-C", &source_dir.to_string_lossy(), "pull", "--ff-only"])
-                            .kill_on_drop(true)
-                            .output(),
-                    )
-                    .await
-                    .map_err(|_| anyhow::anyhow!("git pull timed out"))??;
-                    anyhow::ensure!(
-                        output.status.success(),
-                        "git pull failed: {}",
-                        String::from_utf8_lossy(&output.stderr)
-                    );
+                    crate::http::git_pull::pull(&source_dir).await?;
                     run_incremental_index(
                         state.repo_root.clone(),
                         state.config.clone(),
