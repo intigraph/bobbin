@@ -42,7 +42,7 @@ Pass 'actor' and 'source' whenever you have them: a fact whose origin is unrecor
     ) -> Result<CallToolResult, McpError> {
         #[cfg(feature = "knowledge")]
         {
-            let mut store = self.open_quipu_store().map_err(|e| {
+            let mut store = self.open_quipu_store().await.map_err(|e| {
                 McpError::internal_error(format!("Failed to open knowledge graph: {e}"), None)
             })?;
 
@@ -159,7 +159,7 @@ Promotion out of quarantine is camayoc's authority-gated plane-promotion flow, n
             });
 
             if req.push.unwrap_or(false) {
-                let mut store = self.open_quipu_store().map_err(|e| {
+                let mut store = self.open_quipu_store().await.map_err(|e| {
                     McpError::internal_error(format!("Failed to open knowledge graph: {e}"), None)
                 })?;
                 let (tx_id, count) =
@@ -206,7 +206,7 @@ Run it after new entities land in the graph to pick up previously dangling menti
     ) -> Result<CallToolResult, McpError> {
         #[cfg(feature = "knowledge")]
         {
-            let mut store = self.open_quipu_store().map_err(|e| {
+            let mut store = self.open_quipu_store().await.map_err(|e| {
                 McpError::internal_error(format!("Failed to open knowledge graph: {e}"), None)
             })?;
 
