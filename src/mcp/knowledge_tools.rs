@@ -355,7 +355,7 @@ impl BobbinMcpServer {
                 return;
             }
         };
-        match Embedder::from_config(&config.embedding, &model_dir) {
+        match Embedder::cached_from_config(&config.embedding, &model_dir).await {
             Ok(embedder) => {
                 crate::knowledge::embedding::attach_embedder(store, std::sync::Arc::new(embedder));
             }

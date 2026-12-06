@@ -511,7 +511,8 @@ impl BobbinMcpServer {
                 let model_dir = Config::model_cache_dir()
                     .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
-                let embedder = Embedder::from_config(&config.embedding, &model_dir)
+                let embedder = Embedder::cached_from_config(&config.embedding, &model_dir)
+                    .await
                     .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
                 if mode == "semantic" {
@@ -779,7 +780,8 @@ impl BobbinMcpServer {
         let model_dir =
             Config::model_cache_dir().map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
-        let embedder = Embedder::from_config(&config.embedding, &model_dir)
+        let embedder = Embedder::cached_from_config(&config.embedding, &model_dir)
+            .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
         let mut extra_filter =
@@ -1542,7 +1544,8 @@ impl BobbinMcpServer {
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
         let model_dir =
             Config::model_cache_dir().map_err(|e| McpError::internal_error(e.to_string(), None))?;
-        let mut embedder = Embedder::from_config(&config.embedding, &model_dir)
+        let mut embedder = Embedder::cached_from_config(&config.embedding, &model_dir)
+            .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
         let mut backend =
@@ -1627,7 +1630,8 @@ impl BobbinMcpServer {
         let model_dir =
             Config::model_cache_dir().map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
-        let embedder = Embedder::from_config(&config.embedding, &model_dir)
+        let embedder = Embedder::cached_from_config(&config.embedding, &model_dir)
+            .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
         // Parse diff spec from the request
@@ -1800,7 +1804,8 @@ impl BobbinMcpServer {
         let model_dir =
             Config::model_cache_dir().map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
-        let embedder = Embedder::from_config(&config.embedding, &model_dir)
+        let embedder = Embedder::cached_from_config(&config.embedding, &model_dir)
+            .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
         let mut analyzer = SimilarityAnalyzer::new(embedder, vector_store);
@@ -1985,7 +1990,8 @@ impl BobbinMcpServer {
 
         let model_dir =
             Config::model_cache_dir().map_err(|e| McpError::internal_error(e.to_string(), None))?;
-        let embedder = Embedder::from_config(&config.embedding, &model_dir)
+        let embedder = Embedder::cached_from_config(&config.embedding, &model_dir)
+            .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
         let mut search = HybridSearch::new(embedder, vector_store, config.search.semantic_weight);
@@ -2417,7 +2423,8 @@ impl BobbinMcpServer {
 
         let model_dir =
             Config::model_cache_dir().map_err(|e| McpError::internal_error(e.to_string(), None))?;
-        let embedder = Embedder::from_config(&config.embedding, &model_dir)
+        let embedder = Embedder::cached_from_config(&config.embedding, &model_dir)
+            .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
         let mut search = HybridSearch::new(embedder, vector_store, config.search.semantic_weight);
@@ -2915,7 +2922,8 @@ impl BobbinMcpServer {
 
         let model_dir =
             Config::model_cache_dir().map_err(|e| McpError::internal_error(e.to_string(), None))?;
-        let embedder = Embedder::from_config(&config.embedding, &model_dir)
+        let embedder = Embedder::cached_from_config(&config.embedding, &model_dir)
+            .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
         // Build language filter for archive chunks only

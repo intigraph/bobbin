@@ -29,6 +29,7 @@ mod read_path;
 mod runtime_check;
 mod runtime_config;
 mod search;
+mod serving;
 mod storage;
 pub mod tags;
 /// Governed path-boundary policies ("tripwires"), surfaced in injected context
