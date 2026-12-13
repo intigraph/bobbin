@@ -24,6 +24,7 @@ mod operational_metrics;
 /// asked for) — what makes retrieval cumulative rather than per-prompt.
 pub mod plate;
 mod primer;
+mod process_metrics;
 pub mod reactions;
 mod read_path;
 mod runtime_check;
