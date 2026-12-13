@@ -20,11 +20,11 @@ mod mcp;
 pub mod memory_recall;
 mod metrics;
 mod operational_metrics;
-mod process_metrics;
 /// The agent's current work item, published by the harness and read (never
 /// asked for) — what makes retrieval cumulative rather than per-prompt.
 pub mod plate;
 mod primer;
+mod process_metrics;
 pub mod reactions;
 mod read_path;
 mod runtime_check;
