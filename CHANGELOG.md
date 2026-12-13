@@ -21,6 +21,13 @@ until release-please cuts the section.
 
 [#62]: https://github.com/scbrown/bobbin/issues/62
 
+## [0.38.3](https://github.com/intigraph/bobbin/compare/v0.38.2...v0.38.3) (2026-12-13)
+
+
+### Bug Fixes
+
+* **pendant:** publish no aliases and no operational directive ([#265](https://github.com/intigraph/bobbin/issues/265)) ([42c6890](https://github.com/intigraph/bobbin/commit/42c68901a5440b018d522fe3356fb30a93e98366))
+
 ## [0.38.2](https://github.com/intigraph/bobbin/compare/v0.38.1...v0.38.2) (2026-12-06)
 
 
