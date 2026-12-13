@@ -12,13 +12,14 @@ PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 # edge also pulls private operational literals into a public release artifact.
 # Public entity identity (aegis-ro425e.18): the selection below reads the
 # producer store's internal names unchanged; the outer CONSTRUCT republishes
-# every entity under https://w3id.org/intigraph/<repo>/id/ and links each new
-# subject to its old name with owl:sameAs, so stores holding an older pendant
-# keep resolving. Every stack repository uses the same rewrite, so the same
-# thing gets the same public IRI in every pendant. Predicates and classes are
+# every entity under https://w3id.org/intigraph/<repo>/id/. Former internal
+# names are not published, including owl:sameAs aliases (quipu #1254).
+# An older pendant keeps its own names without gaining links from this one.
+# Every stack repository uses the same rewrite, so the same thing gets the
+# same public IRI in every pendant. Predicates and classes are
 # vocabulary and are left alone; so are the review-pinned publication-policy
 # rule IRIs that the receiver verifier checks by name.
-CONSTRUCT { ?publicSubject ?p ?publicObject . ?publicSubject owl:sameAs ?formerSubject }
+CONSTRUCT { ?publicSubject ?p ?publicObject }
 WHERE {
 { SELECT ?s ?p ?o WHERE {
   {
@@ -72,10 +73,14 @@ WHERE {
   {
     VALUES ?s {
       aegis:repo_bobbin
-      aegis:repo-embedded-knowledge-databases-directive-2026-09-03
     }
     ?s ?p ?o .
   }
+  # The crew instruction is operational evidence, not repository payload.
+  # Carrying it without its private tracker/policy links fails receiver SHACL;
+  # leave both the instruction and references to it in the producer store.
+  FILTER(?s != aegis:repo-embedded-knowledge-databases-directive-2026-09-03)
+  FILTER(?o != aegis:repo-embedded-knowledge-databases-directive-2026-09-03)
   # Versioned crew memory is internal source, including references attached to
   # otherwise public context nodes. Internal backups use a separate explicit scope.
   FILTER(!STRSTARTS(STR(?s), "urn:quipu:memory:"))
@@ -119,5 +124,4 @@ WHERE {
     IF(STRSTARTS(?objectText, "https://quipu.dev/knowledge/") && !STRSTARTS(?objectText, "https://quipu.dev/knowledge/publication-policy/"),
        IRI(CONCAT("https://w3id.org/intigraph/quipu/id/idea/", STRAFTER(?objectText, "https://quipu.dev/knowledge/"))), ?unmapped),
     ?o) AS ?publicObject)
-  BIND(IF(?publicSubject != ?s, ?s, ?unmapped) AS ?formerSubject)
 }

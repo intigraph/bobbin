@@ -319,24 +319,24 @@ def former_name(public):
     return None
 
 
-def verify_former_names(export):
-    """Admit owl:sameAs only from a public name to its exact former name."""
+def verify_public_names(export):
+    """Publish public entity names only, with no aliases (quipu #1254).
+
+    No owl:sameAs is published at all: former internal names stay internal.
+    The engine's receiver verifier refuses any alias, so refuse it here first.
+    Returns the number of distinct public entity subjects.
+    """
     same_as = "<http://www.w3.org/2002/07/owl#sameAs>"
-    linked = set()
+    subjects = set()
     for line in Path(export).read_text().splitlines():
         parts = line.split(" ", 2)
-        if len(parts) < 3 or parts[1] != same_as:
+        if len(parts) < 3:
             continue
-        subject, value = parts[0], parts[2].rstrip(" .")
-        if not (subject.startswith("<") and value.startswith("<")):
-            raise ValueError("owl:sameAs between non-IRIs")
-        expected = former_name(subject[1:-1])
-        if expected is None or value[1:-1] != expected:
-            raise ValueError(f"owl:sameAs is not a former-name link: {subject} {value}")
-        if subject in linked:
-            raise ValueError(f"more than one former name: {subject}")
-        linked.add(subject)
-    return len(linked)
+        if parts[1] == same_as:
+            raise ValueError(f"owl:sameAs alias published: {parts[0]}")
+        if parts[0].startswith("<") and former_name(parts[0][1:-1]) is not None:
+            subjects.add(parts[0])
+    return len(subjects)
 
 
 def build(revision, source, tooling, binary, bobbin, output):
@@ -465,9 +465,6 @@ batch_size = 64
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 aegis:repo_{slug} a aegis:GitRepo ; rdfs:label "repo_{slug}" ;
   aegis:repositorySha "{revision}" .
-aegis:repo-embedded-knowledge-databases-directive-2026-09-03 a aegis:Directive ;
-  rdfs:label "Repository-embedded knowledge databases" ;
-  aegis:issuedBy "Stiwi" ; aegis:applies_to aegis:repo_{slug} .
 ''')
     run([binary, "knot", context, "--db", database])
     # Curated repository content and validating shapes are repo-owned. Refuse
@@ -533,7 +530,7 @@ aegis:repo-embedded-knowledge-databases-directive-2026-09-03 a aegis:Directive ;
     ):
         raise ValueError("repository share omitted receiver shapes")
     provider_contract.verify_manifest(stage, expected_provider)
-    verify_former_names(stage / "export.nt")
+    verify_public_names(stage / "export.nt")
     receiver = private / "receiver.db"
     run(
         [
