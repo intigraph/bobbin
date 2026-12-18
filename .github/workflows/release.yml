@@ -714,6 +714,49 @@ jobs:
         if: steps.publisher.outputs.admitted == 'true'
         run: python3 scripts/verify-repository-share.py "$VERSION" "$(git rev-parse HEAD)"
 
+  # Tell scbrown/apt that a release was published, so its publisher repackages
+  # it now. This fails the run on purpose: apt has no schedule that would pick
+  # up a missed event, so a missing token, a transport error or any reply other
+  # than 204 must be visible. It is its own job so a failed dispatch can be
+  # rerun alone, without rebuilding or republishing anything.
+  notify-apt:
+    name: Notify signed apt repository
+    # `release` is the job that publishes the draft (gh release edit
+    # --draft=false), and the apt publisher repackages its assets, so this waits
+    # for it. `always()` because release-please is SKIPPED on the tag-push and
+    # workflow_dispatch arms; without it that skipped ancestor would skip this
+    # job too. The result check keeps an unpublished release from notifying.
+    needs: release
+    if: always() && needs.release.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Dispatch release-published to scbrown/apt
+        shell: bash
+        env:
+          # Fine-grained token with Contents write on scbrown/apt only.
+          APT_TOKEN: ${{ secrets.APT_DISPATCH_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${APT_TOKEN:-}" ]]; then
+            echo "::error::APT_DISPATCH_TOKEN is required to notify scbrown/apt"
+            exit 1
+          fi
+          # The token reaches curl on stdin, never on a command line or in the log.
+          status="$(printf 'Authorization: Bearer %s\n' "$APT_TOKEN" |
+            curl --silent --show-error --proto '=https' --max-time 30 --header @- \
+              --header 'Accept: application/vnd.github+json' \
+              --header 'Content-Type: application/json' \
+              --data '{"event_type":"release-published"}' \
+              --output /dev/null --write-out '%{http_code}' \
+              https://api.github.com/repos/scbrown/apt/dispatches)"
+          if [[ "$status" != 204 ]]; then
+            echo "::error::scbrown/apt dispatch returned HTTP $status (expected 204)"
+            exit 1
+          fi
+          echo "Notified scbrown/apt: release-published"
+
   # Tell scbrown/homebrew-tap that a release was published, so it regenerates
   # formulas now instead of at its next hourly reconciliation (aegis-em2). The
   # payload is informational: the tap still reads each repo's latest stable
