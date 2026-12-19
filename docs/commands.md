@@ -98,6 +98,8 @@ The context bundle includes:
 - **Direct matches**: Code chunks matching your query, ranked by relevance
 - **Coupled files**: Files with shared commit history to the direct matches
 - **Budget tracking**: How many lines were used out of the budget
+
+With the global `--server <URL>` flag (or `BOBBIN_SERVER`), `bobbin context` proxies to the remote server's `/context` endpoint instead of the local index, like `bobbin search`. Remote output includes a `(via <URL>)` marker. `--budget`, `--depth`, `--max-coupled`, `--limit`, `--coupling-threshold`, `--semantic-weight`, `--doc-demotion`, `--repo`, `--tag`, `--exclude-tag` and `--role` are forwarded, and `--content` is applied to the response locally. The server cannot honour `--rrf-k`, `--ppr-weight`, `--capture-assembly` or a `[PATH]` argument, so `--server` refuses them with an error and does not drop them silently.
 - **File metadata**: Paths, chunk types, line ranges, relevance scores
 
 ## `bobbin grep <PATTERN>`
