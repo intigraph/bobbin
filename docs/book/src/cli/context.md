@@ -43,6 +43,14 @@ bobbin context "auth" --repo myproject --json         # JSON output for a specif
 | `--coupling-threshold <F>` | | Min coupling score threshold (default: 0.1) |
 | `--repo <NAME>` | `-r` | Filter to a specific repository |
 
+## Remote server
+
+With the global `--server <URL>` flag (or `BOBBIN_SERVER`), `context` proxies to
+the server's `/context` endpoint instead of the local index. The server cannot
+honour `--rrf-k`, `--ppr-weight`, `--capture-assembly` or a `[PATH]` argument,
+so the command refuses them when `--server` is set and does not drop them
+silently. `--content` is applied to the server's response locally.
+
 ## Context Bundle
 
 The context bundle includes:
