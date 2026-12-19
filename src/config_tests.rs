@@ -853,3 +853,76 @@ beads_aegis = "/var/lib/bobbin/repos/aegis/.beads/issues.jsonl"
         Some("/var/lib/bobbin/repos/aegis/.beads/issues.jsonl")
     );
 }
+
+/// The "Full Default Configuration" block in `docs/configuration.md`, parsed
+/// with the project loader in isolation, must equal `Config::default()` — the
+/// file `bobbin init` writes — key for key and value for value.
+mod docs_default_example {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    const GUIDE: &str = include_str!("../docs/configuration.md");
+
+    fn example_block() -> &'static str {
+        let section = GUIDE
+            .split("## Full Default Configuration")
+            .nth(1)
+            .expect("guide has a Full Default Configuration section");
+        let start = section.find("```toml\n").expect("toml fence") + "```toml\n".len();
+        let len = section[start..].find("\n```").expect("closing fence");
+        &section[start..start + len]
+    }
+
+    /// Dotted key paths of every non-empty leaf. Empty tables and arrays are
+    /// skipped: the guide shows those as commented-out examples.
+    fn key_paths(value: &toml::Value, prefix: &str, out: &mut BTreeSet<String>) {
+        match value {
+            toml::Value::Table(t) => {
+                for (k, v) in t {
+                    let path = if prefix.is_empty() {
+                        k.clone()
+                    } else {
+                        format!("{prefix}.{k}")
+                    };
+                    key_paths(v, &path, out);
+                }
+            }
+            toml::Value::Array(a) if a.is_empty() => {}
+            _ => {
+                out.insert(prefix.to_string());
+            }
+        }
+    }
+
+    #[test]
+    fn guide_example_keys_match_default_config() {
+        let raw: toml::Value = toml::from_str(example_block()).expect("guide example parses");
+        let default = toml::Value::try_from(Config::default()).unwrap();
+        let (mut doc_keys, mut default_keys) = (BTreeSet::new(), BTreeSet::new());
+        key_paths(&raw, "", &mut doc_keys);
+        key_paths(&default, "", &mut default_keys);
+        let unknown: Vec<_> = doc_keys.difference(&default_keys).collect();
+        let omitted: Vec<_> = default_keys.difference(&doc_keys).collect();
+        assert!(
+            unknown.is_empty(),
+            "guide keys the config types ignore: {unknown:?}"
+        );
+        assert!(
+            omitted.is_empty(),
+            "defaults omitted from guide: {omitted:?}"
+        );
+    }
+
+    #[test]
+    fn guide_example_values_match_default_config() {
+        let mut parsed: Config = toml::from_str(example_block()).expect("guide example loads");
+        // ppr_weight's default is feature-gated: the guide shows the
+        // `knowledge` build's value and names the other.
+        assert_eq!(parsed.search.ppr_weight, 0.3);
+        parsed.search.ppr_weight = Config::default().search.ppr_weight;
+        assert_eq!(
+            toml::Value::try_from(parsed).unwrap(),
+            toml::Value::try_from(Config::default()).unwrap()
+        );
+    }
+}
