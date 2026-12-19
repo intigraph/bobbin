@@ -58,10 +58,15 @@ bobbin search "auth" --repo myproject             # Search within a specific rep
 
 | Flag | Short | Description |
 |------|-------|-------------|
-| `--type <TYPE>` | `-t` | Filter by chunk type (function, method, class, struct, enum, interface, module, impl, trait, doc, section, table, code_block) |
+| `--type <TYPE>` | `-t` | Filter by chunk type (function, method, class, struct, enum, interface, module, impl, trait, doc, section, table, code_block, commit, issue (alias: bead), other) |
 | `--limit <N>` | `-n` | Maximum results (default: 10) |
 | `--mode <MODE>` | `-m` | Search mode: `hybrid` (default), `semantic`, or `keyword` |
 | `--repo <NAME>` | `-r` | Filter to a specific repository |
+| `--group <NAME>` | `-g` | Filter to a named repo group (defined in `config.toml`) |
+| `--tag <TAG>` | | Include only chunks with this tag (repeatable) |
+| `--exclude-tag <TAG>` | | Exclude chunks with this tag (repeatable) |
+
+An optional `[PATH]` after the query selects the directory to search in (default: `.`).
 
 **Search modes:**
 
@@ -87,12 +92,21 @@ bobbin context "auth" --repo myproject --json         # JSON output for a specif
 | Flag | Short | Description |
 |------|-------|-------------|
 | `--budget <LINES>` | `-b` | Maximum lines of content to include (default: 500) |
-| `--content <MODE>` | `-c` | Content mode: `full`, `preview` (default for terminal), `none` |
+| `--content <MODE>` | `-c` | Content mode: `full`, `preview`, `none` (default: `preview`, or `full` with `--json`) |
 | `--depth <N>` | `-d` | Coupling expansion depth, 0 = no coupling (default: 1) |
 | `--max-coupled <N>` | | Max coupled files per seed file (default: 3) |
 | `--limit <N>` | `-n` | Max initial search results (default: 20) |
-| `--coupling-threshold <F>` | | Min coupling score threshold (default: 0.1) |
+| `--coupling-threshold <F>` | | Min coupling score threshold (default: `[context].coupling_threshold`, 0.1) |
+| `--semantic-weight <F>` | | Override semantic weight (0.0 = keyword-only, 1.0 = semantic-only) |
+| `--doc-demotion <F>` | | Override doc demotion factor (0.0 = full demotion, 1.0 = no demotion) |
+| `--rrf-k <F>` | | Override RRF constant k (lower = top ranks dominate, higher = flatter) |
+| `--ppr-weight <F>` | | Personalized PageRank ranking weight (0.0 = off; needs the `knowledge` feature and a populated Quipu coupling graph) |
 | `--repo <NAME>` | `-r` | Filter to a specific repository |
+| `--tag <TAG>` | | Include only chunks with this tag (repeatable) |
+| `--exclude-tag <TAG>` | | Exclude chunks with this tag (repeatable) |
+| `--capture-assembly <FILE>` | | Write a private assembly diagnostic (not a hook replay); refuses to overwrite |
+
+An optional `[PATH]` after the query selects the directory to search in (default: `.`).
 
 The context bundle includes:
 - **Direct matches**: Code chunks matching your query, ranked by relevance
