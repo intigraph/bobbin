@@ -9,6 +9,9 @@ All commands support these global flags:
 | `--json` | Output in JSON format |
 | `--quiet` | Suppress non-essential output |
 | `--verbose` | Show detailed progress |
+| `--server <URL>` | Use a remote bobbin HTTP server (env: `BOBBIN_SERVER`); `search` proxies to it, `context` still runs locally |
+| `--role <ROLE>` | Role for access filtering (env: `BOBBIN_ROLE`, then `GT_ROLE`, then `BD_ACTOR`); applied to `search` and `context` results |
+| `--metrics-source <ID>` | Metrics source identity (env: `BOBBIN_METRICS_SOURCE`) |
 
 ## `bobbin init [PATH]`
 
