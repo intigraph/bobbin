@@ -21,6 +21,13 @@ until release-please cuts the section.
 
 [#62]: https://github.com/scbrown/bobbin/issues/62
 
+## [0.38.4](https://github.com/intigraph/bobbin/compare/v0.38.3...v0.38.4) (2026-12-20)
+
+
+### Bug Fixes
+
+* **context:** proxy bobbin context through --server ([#271](https://github.com/intigraph/bobbin/issues/271)) ([1a96801](https://github.com/intigraph/bobbin/commit/1a968018a01f8e7d985ced93930e685e8119c651))
+
 ## [0.38.3](https://github.com/intigraph/bobbin/compare/v0.38.2...v0.38.3) (2026-12-13)
 
 
