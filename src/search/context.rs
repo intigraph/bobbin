@@ -1375,7 +1375,7 @@ fn parse_commit_files(content: &str) -> Vec<String> {
 }
 
 /// Format content based on content mode
-fn format_content(content: &str, mode: ContentMode) -> Option<String> {
+pub(crate) fn format_content(content: &str, mode: ContentMode) -> Option<String> {
     match mode {
         ContentMode::Full => Some(content.to_string()),
         ContentMode::Preview => {

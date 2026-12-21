@@ -1,5 +1,7 @@
 #[path = "context_capture.rs"]
 mod capture;
+#[path = "context_remote.rs"]
+mod remote;
 
 use anyhow::{bail, Context, Result};
 use clap::Args;
@@ -104,6 +106,11 @@ impl From<CliContentMode> for ContentMode {
 }
 
 pub async fn run(args: ContextArgs, output: OutputConfig) -> Result<()> {
+    // Thin-client mode: proxy through the remote server, as `search` does.
+    if let Some(server_url) = output.server.clone() {
+        return remote::run(args, output, &server_url).await;
+    }
+
     let repo_root = args
         .path
         .canonicalize()
