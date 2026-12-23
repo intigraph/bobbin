@@ -55,4 +55,10 @@ pub struct SeedsOwner {
     pub url: String,
     pub store_id: String,
     pub log_epoch: String,
+    /// Optional read-only bearer file, reloaded for each board refresh.
+    #[serde(default)]
+    pub token_file: Option<std::path::PathBuf>,
+    /// Exact host names permitted to receive this token over non-loopback HTTP.
+    #[serde(default)]
+    pub allow_plain_http_hosts: Vec<String>,
 }

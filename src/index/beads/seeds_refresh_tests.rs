@@ -83,3 +83,102 @@ async fn unsafe_graph_is_refused_before_sending() {
     assert!(err.to_string().contains("invalid board graph IRI"));
     assert!(board.queries.lock().unwrap().is_empty());
 }
+
+fn configure_token(c: &mut BeadsConfig, path: &std::path::Path) {
+    let mut seeds = serde_json::to_value(&c.seeds).unwrap();
+    seeds["owners"][DB]["token_file"] = json!(path);
+    c.seeds = serde_json::from_value(seeds).unwrap();
+}
+
+#[tokio::test]
+async fn owner_token_rotates_and_stays_off_legacy_requests() {
+    let board = BoardFixture::default();
+    let mut c = board.serve(true).await;
+    let file = tempfile::NamedTempFile::new().unwrap();
+    configure_token(&mut c, file.path());
+    for token in ["sample-one", "sample-two"] {
+        std::fs::write(file.path(), format!("{token}\n")).unwrap();
+        refresh(&c, DB, None, 10).await.unwrap();
+        assert_eq!(
+            *board.auth.lock().unwrap(),
+            vec![Some(format!("Bearer {token}")); 4]
+        );
+        board.auth.lock().unwrap().clear();
+        assert!(!format!("{:?}", c.seeds).contains(token));
+    }
+    let legacy = BoardFixture::default();
+    let mut mixed = legacy.serve(false).await;
+    mixed
+        .seeds
+        .owners
+        .insert("another".into(), c.seeds.owners.remove(DB).unwrap());
+    refresh(&mixed, DB, None, 10).await.unwrap();
+    assert_eq!(*legacy.auth.lock().unwrap(), vec![None; 4]);
+}
+
+#[tokio::test]
+async fn invalid_owner_token_prevents_all_requests() {
+    let board = BoardFixture::default();
+    let mut c = board.serve(true).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("token");
+    configure_token(&mut c, &path);
+    for content in [None, Some(""), Some("  "), Some("a\nb"), Some("bad token")] {
+        if let Some(value) = content {
+            std::fs::write(&path, value).unwrap();
+        }
+        assert!(refresh(&c, DB, None, 10).await.is_err());
+        assert!(fetch_from_graph(&c, DB, None).await.is_err());
+        assert!(board.auth.lock().unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn owner_denials_are_errors_without_echoing_credentials() {
+    use axum::{http::StatusCode, routing::any, Router};
+    let file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(file.path(), "example-secret").unwrap();
+    for status in [StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN] {
+        let app = Router::new().fallback(any(move || async move { (status, "example-secret") }));
+        let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let mut c = BoardFixture::default().serve(true).await;
+        c.seeds.owners.get_mut(DB).unwrap().url =
+            format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        configure_token(&mut c, file.path());
+        for err in [
+            refresh(&c, DB, None, 10).await.err().unwrap(),
+            fetch_from_graph(&c, DB, None).await.err().unwrap(),
+        ] {
+            let message = format!("{err:#}");
+            assert!(message.contains(status.as_str()));
+            assert!(!message.contains("example-secret"));
+        }
+    }
+}
+
+#[test]
+fn owner_token_transport_requires_exact_host_exception() {
+    use client::check_transport;
+    for url in [
+        "https://example.org",
+        "http://localhost:8000",
+        "http://127.0.0.1",
+        "http://[::1]",
+    ] {
+        check_transport(url, &[]).unwrap();
+    }
+    let hosts = ["example.org".to_owned()];
+    assert!(check_transport("http://example.org", &[]).is_err());
+    check_transport("http://example.org:8000", &hosts).unwrap();
+    for url in [
+        "http://example.org.invalid",
+        "http://other.example.org",
+        "http://example.org@other.example.org",
+        "ftp://example.org",
+    ] {
+        assert!(check_transport(url, &hosts).is_err());
+    }
+}
