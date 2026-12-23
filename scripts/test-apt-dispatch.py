@@ -2,8 +2,9 @@
 """Run the release workflow's apt notification step offline.
 
 curl is replaced by a shell function, so nothing leaves the machine and no real
-token is involved. The step must fail loudly on a missing token, a transport
-error or any reply other than 204, and must never print the token.
+token is involved. Without a token the step must warn and succeed without
+sending anything. With one it must fail loudly on a transport error or any reply
+other than 204. It must never print the token.
 """
 
 import re
@@ -55,15 +56,24 @@ class AptDispatch(unittest.TestCase):
         )
         self.assertEqual(result.stderr.count("called"), int(bool(token)))
         self.assertNotIn("test-only", result.stdout + result.stderr)
-        return result.returncode
+        return result
 
     def test_requires_acknowledgement(self):
-        self.assertEqual(self.dispatch(), 0)
-        self.assertNotEqual(self.dispatch(token=""), 0)
-        self.assertNotEqual(self.dispatch(rc=28), 0)
+        result = self.dispatch()
+        self.assertEqual(result.returncode, 0)
+        self.assertNotIn("::warning", result.stdout)
+        self.assertNotEqual(self.dispatch(rc=28).returncode, 0)
         for status in ("200", "302", "403", "500"):
             with self.subTest(status=status):
-                self.assertNotEqual(self.dispatch(status), 0)
+                self.assertNotEqual(self.dispatch(status).returncode, 0)
+
+    def test_missing_token_warns_and_skips(self):
+        # dispatch() also asserts that curl was never called.
+        result = self.dispatch(token="")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("::warning", result.stdout)
+        self.assertIn("APT_DISPATCH_TOKEN is not set", result.stdout)
+        self.assertNotIn("Notified", result.stdout)
 
 
 if __name__ == "__main__":

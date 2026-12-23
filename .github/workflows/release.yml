@@ -715,10 +715,11 @@ jobs:
         run: python3 scripts/verify-repository-share.py "$VERSION" "$(git rev-parse HEAD)"
 
   # Tell scbrown/apt that a release was published, so its publisher repackages
-  # it now. This fails the run on purpose: apt has no schedule that would pick
-  # up a missed event, so a missing token, a transport error or any reply other
-  # than 204 must be visible. It is its own job so a failed dispatch can be
-  # rerun alone, without rebuilding or republishing anything.
+  # it now. Without a token it warns and skips: the scheduled apt publish picks
+  # the release up later. With a token, a transport error or any reply other
+  # than 204 fails the run, because a configured credential that does not work
+  # must be visible. It is its own job so a failed dispatch can be rerun alone,
+  # without rebuilding or republishing anything.
   notify-apt:
     name: Notify signed apt repository
     # `release` is the job that publishes the draft (gh release edit
@@ -740,8 +741,8 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -z "${APT_TOKEN:-}" ]]; then
-            echo "::error::APT_DISPATCH_TOKEN is required to notify scbrown/apt"
-            exit 1
+            echo "::warning title=Signed apt repository not notified::APT_DISPATCH_TOKEN is not set. The scheduled scbrown/apt publish will pick up this release."
+            exit 0
           fi
           # The token reaches curl on stdin, never on a command line or in the log.
           status="$(printf 'Authorization: Bearer %s\n' "$APT_TOKEN" |
