@@ -2,7 +2,7 @@
 //! owner feed and reads canonical facts with FROM on that same owner.
 //! No feed position is a historical query pin.
 
-use super::{board_url, check_answer, graph_for, items_to_chunks, read_items, ITEM_PREFIX};
+use super::{check_answer, graph_for, items_to_chunks, read_items, BoardClient, ITEM_PREFIX};
 use crate::config::BeadsConfig;
 use crate::types::Chunk;
 use anyhow::{ensure, Context, Result};
@@ -76,24 +76,19 @@ pub fn parse_changes(text: &str) -> Result<ChangesPage> {
 }
 
 async fn page(
+    board: &BoardClient<'_>,
     config: &BeadsConfig,
     db: &str,
     since: i64,
     limit: usize,
 ) -> Result<(ChangesPage, Value)> {
-    let base = board_url(config, db)?;
     let graph = graph_for(config, db);
     let split = config.seeds.owners.contains_key(db);
-    let mut request = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(std::time::Duration::from_secs(30))
-        .build()?
-        .get(format!("{base}/changes"))
-        .query(&[
-            ("since", since.to_string()),
-            ("limit", limit.max(1).to_string()),
-            ("capture", "new_values".to_string()),
-        ]);
+    let mut request = board.http.get(format!("{}/changes", board.base)).query(&[
+        ("since", since.to_string()),
+        ("limit", limit.max(1).to_string()),
+        ("capture", "new_values".to_string()),
+    ]);
     if !split {
         request = request.query(&[("graph", &graph)]);
     }
@@ -139,7 +134,8 @@ pub async fn changes_page(
         !config.seeds.owners.contains_key(db),
         "split feeds require refresh with a qualified cursor"
     );
-    Ok(page(config, db, since, limit).await?.0)
+    let board = BoardClient::new(config, db)?;
+    Ok(page(&board, config, db, since, limit).await?.0)
 }
 
 /// Read one whole-transaction page or rebuild from the current board.
@@ -158,7 +154,8 @@ pub async fn refresh(
             && owner.is_none_or(|o| c.store_id == o.store_id && c.log_epoch == o.log_epoch)
     });
     let since = prior.map_or(0, |c| c.local_tx);
-    let (page, source) = page(config, db, since, limit).await?;
+    let board = BoardClient::new(config, db)?;
+    let (page, source) = page(&board, config, db, since, limit).await?;
     let field = |key: &str| {
         source[key]
             .as_str()
@@ -190,7 +187,7 @@ pub async fn refresh(
             .map(|id| super::super::bead_file_path(super::rig_of(db), id))
             .collect();
     }
-    let items = read_items(config, db, (!full).then_some(ids.as_slice())).await?;
+    let items = read_items(&board, config, db, (!full).then_some(ids.as_slice())).await?;
     Ok(Refresh {
         full,
         remove,

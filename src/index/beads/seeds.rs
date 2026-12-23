@@ -22,6 +22,10 @@
 //! this slice keeps the read bounded to item facts. `include_comments` is
 //! therefore ignored for this source, and the source label says so.
 
+#[path = "seeds_client.rs"]
+mod client;
+use client::BoardClient;
+
 use anyhow::{bail, ensure, Context, Result};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -269,31 +273,25 @@ pub(super) fn attach_keywords(items: &mut [SeedItem], rows: &[Value], cap: usize
     Ok(())
 }
 
-async fn post_query(base: &str, graph: &str, query: String) -> Result<Vec<Value>> {
+async fn post_query(board: &BoardClient<'_>, graph: &str, query: String) -> Result<Vec<Value>> {
     oxiri::Iri::parse(graph).context("invalid board graph IRI")?;
     let (select, pattern) = query
         .split_once(" WHERE ")
         .context("missing board query pattern")?;
     let query = format!("{select} FROM <{graph}> WHERE {pattern}");
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
-        .context("building HTTP client for seeds board")?;
-    let resp = client
-        .post(format!("{base}/query"))
+    let resp = board
+        .http
+        .post(format!("{}/query", board.base))
         .json(&serde_json::json!({ "query": query, "verbose": true }))
         .send()
         .await
         .with_context(|| format!("POST /query for seeds graph {graph}"))?;
     let status = resp.status();
-    let text = resp.text().await.unwrap_or_default();
-    if status != reqwest::StatusCode::OK {
-        bail!(
-            "seeds board query for {graph} returned HTTP {status}: {}",
-            text.chars().take(300).collect::<String>()
-        );
-    }
+    ensure!(
+        status == reqwest::StatusCode::OK,
+        "seeds board query for {graph} returned HTTP {status}"
+    );
+    let text = resp.text().await?;
     parse_query_reply(&text, graph)
 }
 
@@ -340,23 +338,23 @@ pub(super) fn parse_query_reply(text: &str, graph: &str) -> Result<Vec<Value>> {
 
 /// Read every item of one graph (or only `ids`), page by page.
 async fn read_items(
+    board: &BoardClient<'_>,
     config: &BeadsConfig,
     db: &str,
     ids: Option<&[String]>,
 ) -> Result<Vec<SeedItem>> {
-    let base = board_url(config, db)?;
     let graph = &graph_for(config, db);
     let page = config.seeds.page_size.max(1);
     let mut out: Vec<SeedItem> = Vec::new();
     if let Some(ids) = ids {
         for batch in ids.chunks(page) {
-            out.extend(read_batch(base, graph, batch).await?);
+            out.extend(read_batch(board, graph, batch).await?);
         }
         return Ok(out);
     }
     let mut after: Option<String> = None;
     loop {
-        let rows = post_query(base, graph, id_page_query(after.as_deref(), page)).await?;
+        let rows = post_query(board, graph, id_page_query(after.as_deref(), page)).await?;
         let mut batch = Vec::new();
         ensure!(rows.len() <= page, "oversized board page");
         for row in &rows {
@@ -373,7 +371,7 @@ async fn read_items(
             batch.push(id);
         }
         if !batch.is_empty() {
-            let items = read_batch(base, graph, &batch).await?;
+            let items = read_batch(board, graph, &batch).await?;
             ensure!(items.len() == batch.len(), "incomplete board page");
             out.extend(items);
         }
@@ -385,8 +383,8 @@ async fn read_items(
 }
 
 /// Item facts plus keywords for one batch of ids (at most `page_size`).
-async fn read_batch(base: &str, graph: &str, ids: &[String]) -> Result<Vec<SeedItem>> {
-    let mut items = fold_rows(&post_query(base, graph, items_query(ids)).await?)?;
+async fn read_batch(board: &BoardClient<'_>, graph: &str, ids: &[String]) -> Result<Vec<SeedItem>> {
+    let mut items = fold_rows(&post_query(board, graph, items_query(ids)).await?)?;
     let mut expected: std::collections::HashSet<_> = ids.iter().collect();
     ensure!(
         items.iter().all(|item| expected.remove(&item.id)),
@@ -394,7 +392,7 @@ async fn read_batch(base: &str, graph: &str, ids: &[String]) -> Result<Vec<SeedI
     );
     if !items.is_empty() {
         let cap = items.len().saturating_mul(KEYWORDS_PER_ITEM);
-        let kw = post_query(base, graph, keywords_query(ids, cap)).await?;
+        let kw = post_query(board, graph, keywords_query(ids, cap)).await?;
         attach_keywords(&mut items, &kw, cap)?;
     }
     Ok(items)
@@ -410,7 +408,13 @@ pub(super) async fn fetch_from_graph(
     only_id: Option<&str>,
 ) -> Result<Vec<Chunk>> {
     let only: Option<Vec<String>> = only_id.map(|i| vec![i.to_string()]);
-    let items = read_items(config, db_name, only.as_deref()).await?;
+    let items = read_items(
+        &BoardClient::new(config, db_name)?,
+        config,
+        db_name,
+        only.as_deref(),
+    )
+    .await?;
     Ok(items_to_chunks(config, db_name, items))
 }
 
@@ -466,7 +470,7 @@ pub(super) async fn fetch_bead_metadata(
     }
     let mut out = HashMap::new();
     for (db, ids) in by_db {
-        for it in read_items(config, &db, Some(&ids)).await? {
+        for it in read_items(&BoardClient::new(config, &db)?, config, &db, Some(&ids)).await? {
             out.insert(
                 it.id.clone(),
                 LiveBeadMetadata {
