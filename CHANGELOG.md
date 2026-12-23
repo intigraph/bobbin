@@ -21,6 +21,13 @@ until release-please cuts the section.
 
 [#62]: https://github.com/scbrown/bobbin/issues/62
 
+## [0.38.7](https://github.com/intigraph/bobbin/compare/v0.38.6...v0.38.7) (2026-12-23)
+
+
+### Bug Fixes
+
+* **release:** wait long enough for a queued repository pendant ([#279](https://github.com/intigraph/bobbin/issues/279)) ([b67cd78](https://github.com/intigraph/bobbin/commit/b67cd78dced03c3b911bb47c4d6476b242ecc2a6))
+
 ## [0.38.6](https://github.com/intigraph/bobbin/compare/v0.38.5...v0.38.6) (2026-12-23)
 
 
