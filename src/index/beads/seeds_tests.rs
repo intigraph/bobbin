@@ -209,6 +209,7 @@ const DB: &str = "beads_demo";
 
 #[derive(Clone, Default)]
 struct BoardFixture {
+    auth: std::sync::Arc<std::sync::Mutex<Vec<Option<String>>>>,
     queries: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     changed: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
@@ -268,9 +269,20 @@ impl BoardFixture {
                 )
             },
         );
+        let auth = self.auth.clone();
         let app = Router::new()
             .route("/query", query)
-            .route("/changes", changes);
+            .route("/changes", changes)
+            .layer(axum::middleware::from_fn(
+                move |req: axum::extract::Request, next: axum::middleware::Next| {
+                    auth.lock().unwrap().push(
+                        req.headers()
+                            .get("authorization")
+                            .map(|h| h.to_str().unwrap().to_owned()),
+                    );
+                    next.run(req)
+                },
+            ));
         let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
             .await
             .unwrap();
