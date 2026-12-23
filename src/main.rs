@@ -8,6 +8,7 @@ mod cli;
 mod commands;
 pub mod config;
 mod errors;
+mod forge;
 mod gpu_runtime;
 mod http;
 mod index;
