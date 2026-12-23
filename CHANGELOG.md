@@ -21,6 +21,14 @@ until release-please cuts the section.
 
 [#62]: https://github.com/scbrown/bobbin/issues/62
 
+## [0.38.5](https://github.com/intigraph/bobbin/compare/v0.38.4...v0.38.5) (2026-12-23)
+
+
+### Bug Fixes
+
+* **seeds:** authenticate board reads with a refresh-scoped owner token ([#276](https://github.com/intigraph/bobbin/issues/276)) ([d3bff54](https://github.com/intigraph/bobbin/commit/d3bff546ee63b17875ded307c101857194d34435))
+* **seeds:** scope board queries and reset refresh cursors on owner changes ([#274](https://github.com/intigraph/bobbin/issues/274)) ([594bb4c](https://github.com/intigraph/bobbin/commit/594bb4c02f57096d1ac1ae3ddd3c556ff2be8839))
+
 ## [0.38.4](https://github.com/intigraph/bobbin/compare/v0.38.3...v0.38.4) (2026-12-20)
 
 
