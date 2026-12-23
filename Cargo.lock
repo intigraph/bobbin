@@ -812,6 +812,7 @@ dependencies = [
  "ndarray 0.17.2",
  "notify",
  "ort",
+ "oxiri",
  "pdf-extract",
  "predicates",
  "pulldown-cmark",

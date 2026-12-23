@@ -30,6 +30,9 @@ pub struct SeedsBoard {
     /// Database name -> board graph IRI. Unset entries default to
     /// `https://seeds.local/project/<rig>`.
     pub graphs: std::collections::BTreeMap<String, String>,
+    /// Opt in per database to a dedicated project owner. Never fall back to
+    /// the legacy server when a configured owner fails.
+    pub owners: std::collections::BTreeMap<String, SeedsOwner>,
     /// Rows per bounded board query page.
     pub page_size: usize,
 }
@@ -39,7 +42,17 @@ impl Default for SeedsBoard {
         Self {
             url: String::new(),
             graphs: std::collections::BTreeMap::new(),
+            owners: Default::default(),
             page_size: 500,
         }
     }
+}
+
+/// The endpoint must serve the board locally and expose only the project's
+/// feed. Update the expected identity when moving or rebuilding the store.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SeedsOwner {
+    pub url: String,
+    pub store_id: String,
+    pub log_epoch: String,
 }

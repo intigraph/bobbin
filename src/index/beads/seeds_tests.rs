@@ -168,7 +168,7 @@ fn change_page_reduces_to_item_ids_and_cursor() {
     assert_eq!(page.watermark_tx, 40);
     // next_tx is the reply's cursor, used verbatim as the next (exclusive)
     // `since`; it is never derived from record txs.
-    let p = parse_changes(r#"{"records":[],"next_tx":7}"#).unwrap();
+    let p = parse_changes(r#"{"records":[],"next_tx":7,"watermark_tx":7}"#).unwrap();
     assert!(p.item_ids.is_empty());
     assert_eq!((p.next_tx, p.watermark_tx), (7, 7));
 }
@@ -185,3 +185,115 @@ fn empty_seeds_url_is_refused() {
     c.seeds.url = " ".into();
     assert!(base_url(&c).is_err());
 }
+
+#[test]
+fn incomplete_answers_are_errors() {
+    for flag in [
+        json!({"partial": true}),
+        json!({"state":"UNKNOWN"}),
+        json!({"error":"denied"}),
+    ] {
+        let mut reply =
+            json!({"rows":[], "truncated":false, "records":[], "next_tx":1, "watermark_tx":1});
+        reply
+            .as_object_mut()
+            .unwrap()
+            .extend(flag.as_object().unwrap().clone());
+        assert!(parse_query_reply(&reply.to_string(), "board").is_err());
+        assert!(parse_changes(&reply.to_string()).is_err());
+    }
+}
+
+const BOARD: &str = "https://example.org/board";
+const DB: &str = "beads_demo";
+
+#[derive(Clone, Default)]
+struct BoardFixture {
+    queries: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    changed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl BoardFixture {
+    async fn serve(&self, split: bool) -> BeadsConfig {
+        use axum::{
+            routing::{get, post},
+            Json, Router,
+        };
+        use std::sync::atomic::Ordering;
+        let board = self.clone();
+        let query = post(move |Json(body): Json<Value>| async move {
+            assert!(body.get("graph").is_none() && body.get("tx").is_none());
+            let q = body["query"].as_str().unwrap();
+            assert!(q.contains(&format!("FROM <{BOARD}> WHERE")));
+            board.queries.lock().unwrap().push(q.into());
+            let changed = board.changed.load(Ordering::SeqCst);
+            let rows = if q.contains("SELECT ?id ?keyword") {
+                json!([{"id":"edit","keyword":"test"}])
+            } else if q.contains("SAMPLE") {
+                if changed {
+                    assert!(!q.contains("\"stable\""));
+                    json!([row("add", "new", "open"), row("edit", "after", "open")])
+                } else {
+                    json!([
+                        row("drop", "gone", "open"),
+                        row("edit", "before", "open"),
+                        row("stable", "same", "open")
+                    ])
+                }
+            } else {
+                assert!(!changed);
+                json!([{"id":"drop"},{"id":"edit"},{"id":"stable"}])
+            };
+            Json(json!({"rows":rows,"truncated":false}))
+        });
+        let changes = get(
+            move |axum::extract::Query(params): axum::extract::Query<HashMap<String, String>>| async move {
+                assert_eq!(
+                    params.get("graph").map(String::as_str),
+                    (!split).then_some(BOARD)
+                );
+                let since: i64 = params["since"].parse().unwrap();
+                let records = match since {
+                    0 => json!([{"graph":BOARD,"tx":1,"entity":format!("{ITEM_PREFIX}stable")}]),
+                    1 => json!([
+                        {"graph":BOARD,"tx":2,"entity":format!("{ITEM_PREFIX}add")},
+                        {"graph":BOARD,"tx":2,"entity":format!("{ITEM_PREFIX}edit")},
+                        {"graph":BOARD,"tx":2,"entity":format!("{ITEM_PREFIX}drop"),"op":"retract"}
+                    ]),
+                    _ => panic!("unexpected cursor"),
+                };
+                Json(
+                    json!({"source":{"store_id":if split {"new"} else {"old"},"log_epoch":"first"},
+                "records":records,"since":since,"next_tx":since+1,"watermark_tx":since+1}),
+                )
+            },
+        );
+        let app = Router::new()
+            .route("/query", query)
+            .route("/changes", changes);
+        let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let mut c = config();
+        c.databases = vec![DB.into()];
+        c.seeds = serde_json::from_value(json!({
+            "url":if split {""} else {&url},
+            "graphs":{(DB):BOARD},
+            "owners":if split {json!({(DB):{"url":url,"store_id":"new","log_epoch":"first"}})} else {json!({})}
+        })).unwrap();
+        c
+    }
+}
+
+#[tokio::test]
+async fn legacy_pages_use_explicit_datasets() {
+    let board = BoardFixture::default();
+    let c = board.serve(false).await;
+    assert_eq!(fetch_from_graph(&c, DB, None).await.unwrap().len(), 3);
+    assert_eq!(board.queries.lock().unwrap().len(), 3);
+}
+
+#[path = "seeds_refresh_tests.rs"]
+mod refresh_tests;

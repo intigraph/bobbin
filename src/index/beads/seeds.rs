@@ -22,7 +22,7 @@
 //! this slice keeps the read bounded to item facts. `include_comments` is
 //! therefore ignored for this source, and the source label says so.
 
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -53,6 +53,18 @@ fn base_url(config: &BeadsConfig) -> Result<&str> {
              (set [beads.seeds] url = \"http://quipu.svc\")"
         );
     }
+    Ok(url)
+}
+
+fn board_url<'a>(config: &'a BeadsConfig, db: &str) -> Result<&'a str> {
+    let Some(owner) = config.seeds.owners.get(db) else {
+        return base_url(config);
+    };
+    let url = owner.url.trim().trim_end_matches('/');
+    ensure!(
+        !url.is_empty() && !owner.store_id.trim().is_empty() && !owner.log_epoch.trim().is_empty(),
+        "incomplete split board owner"
+    );
     Ok(url)
 }
 
@@ -192,9 +204,9 @@ pub(super) struct SeedItem {
 pub(super) fn fold_rows(rows: &[Value]) -> Result<Vec<SeedItem>> {
     let mut items = Vec::with_capacity(rows.len());
     for row in rows {
-        let Some(id) = lexical(row.get("id")) else {
-            continue;
-        };
+        let id = lexical(row.get("id"))
+            .filter(|s| !s.is_empty())
+            .context("missing item id")?;
         for field in ["status", "title", "description", "notes"] {
             let n = lexical(row.get(format!("n_{field}").as_str()))
                 .and_then(|n| n.parse::<u64>().ok())
@@ -217,7 +229,9 @@ pub(super) fn fold_rows(rows: &[Value]) -> Result<Vec<SeedItem>> {
         items.push(SeedItem {
             title: lexical(row.get("title")).unwrap_or_default(),
             description: lexical(row.get("description")).unwrap_or_default(),
-            status: lexical(row.get("status")).unwrap_or_default(),
+            status: lexical(row.get("status"))
+                .filter(|s| !s.is_empty())
+                .context("missing item status")?,
             priority,
             issue_type,
             assignee: principal(row.get("assignee")).filter(|a| !a.is_empty()),
@@ -244,7 +258,7 @@ pub(super) fn attach_keywords(items: &mut [SeedItem], rows: &[Value], cap: usize
         .collect();
     for row in rows {
         let (Some(id), Some(k)) = (lexical(row.get("id")), lexical(row.get("keyword"))) else {
-            continue;
+            bail!("malformed keyword row");
         };
         if let Some(&i) = slot.get(&id) {
             if !items[i].labels.contains(&k) {
@@ -256,19 +270,25 @@ pub(super) fn attach_keywords(items: &mut [SeedItem], rows: &[Value], cap: usize
 }
 
 async fn post_query(base: &str, graph: &str, query: String) -> Result<Vec<Value>> {
+    oxiri::Iri::parse(graph).context("invalid board graph IRI")?;
+    let (select, pattern) = query
+        .split_once(" WHERE ")
+        .context("missing board query pattern")?;
+    let query = format!("{select} FROM <{graph}> WHERE {pattern}");
     let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(std::time::Duration::from_secs(30))
         .build()
         .context("building HTTP client for seeds board")?;
     let resp = client
         .post(format!("{base}/query"))
-        .json(&serde_json::json!({ "query": query, "graph": graph, "verbose": true }))
+        .json(&serde_json::json!({ "query": query, "verbose": true }))
         .send()
         .await
         .with_context(|| format!("POST /query for seeds graph {graph}"))?;
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
-    if !status.is_success() {
+    if status != reqwest::StatusCode::OK {
         bail!(
             "seeds board query for {graph} returned HTTP {status}: {}",
             text.chars().take(300).collect::<String>()
@@ -277,10 +297,33 @@ async fn post_query(base: &str, graph: &str, query: String) -> Result<Vec<Value>
     parse_query_reply(&text, graph)
 }
 
+fn check_answer(v: &Value) -> Result<()> {
+    for key in ["partial", "truncated", "refused", "unknown"] {
+        ensure!(
+            v.get(key).is_none_or(|flag| flag == false),
+            "invalid board response: {key}"
+        );
+    }
+    for key in ["complete", "ok"] {
+        ensure!(
+            v.get(key).is_none_or(|flag| flag == true),
+            "invalid board response: {key}"
+        );
+    }
+    ensure!(
+        v["error"].is_null()
+            && v.get("state")
+                .is_none_or(|state| state == "COMPLETE" || state == "OK"),
+        "board read was refused or incomplete"
+    );
+    Ok(())
+}
+
 /// Rows of a `/query` reply, refusing anything that is not provably complete.
 pub(super) fn parse_query_reply(text: &str, graph: &str) -> Result<Vec<Value>> {
     let v: Value = serde_json::from_str(text)
         .with_context(|| format!("parsing seeds board reply for {graph}"))?;
+    check_answer(&v)?;
     // Only an explicit `truncated: false` proves completeness; a missing
     // field is as unproven as `true` (same rule as quipu's share builder).
     if v.get("truncated").and_then(Value::as_bool) != Some(false) {
@@ -298,10 +341,11 @@ pub(super) fn parse_query_reply(text: &str, graph: &str) -> Result<Vec<Value>> {
 /// Read every item of one graph (or only `ids`), page by page.
 async fn read_items(
     config: &BeadsConfig,
-    graph: &str,
+    db: &str,
     ids: Option<&[String]>,
 ) -> Result<Vec<SeedItem>> {
-    let base = base_url(config)?;
+    let base = board_url(config, db)?;
+    let graph = &graph_for(config, db);
     let page = config.seeds.page_size.max(1);
     let mut out: Vec<SeedItem> = Vec::new();
     if let Some(ids) = ids {
@@ -313,11 +357,27 @@ async fn read_items(
     let mut after: Option<String> = None;
     loop {
         let rows = post_query(base, graph, id_page_query(after.as_deref(), page)).await?;
-        let batch: Vec<String> = rows.iter().filter_map(|r| lexical(r.get("id"))).collect();
-        if !batch.is_empty() {
-            out.extend(read_batch(base, graph, &batch).await?);
+        let mut batch = Vec::new();
+        ensure!(rows.len() <= page, "oversized board page");
+        for row in &rows {
+            let id = lexical(row.get("id"))
+                .filter(|s| !s.is_empty())
+                .context("missing board id")?;
+            ensure!(
+                batch
+                    .last()
+                    .or(after.as_ref())
+                    .is_none_or(|prev| prev < &id),
+                "board page did not advance"
+            );
+            batch.push(id);
         }
-        if rows.len() < page || batch.is_empty() {
+        if !batch.is_empty() {
+            let items = read_batch(base, graph, &batch).await?;
+            ensure!(items.len() == batch.len(), "incomplete board page");
+            out.extend(items);
+        }
+        if rows.len() < page {
             return Ok(out);
         }
         after = batch.last().cloned();
@@ -327,6 +387,11 @@ async fn read_items(
 /// Item facts plus keywords for one batch of ids (at most `page_size`).
 async fn read_batch(base: &str, graph: &str, ids: &[String]) -> Result<Vec<SeedItem>> {
     let mut items = fold_rows(&post_query(base, graph, items_query(ids)).await?)?;
+    let mut expected: std::collections::HashSet<_> = ids.iter().collect();
+    ensure!(
+        items.iter().all(|item| expected.remove(&item.id)),
+        "unexpected or duplicate item"
+    );
     if !items.is_empty() {
         let cap = items.len().saturating_mul(KEYWORDS_PER_ITEM);
         let kw = post_query(base, graph, keywords_query(ids, cap)).await?;
@@ -344,9 +409,8 @@ pub(super) async fn fetch_from_graph(
     db_name: &str,
     only_id: Option<&str>,
 ) -> Result<Vec<Chunk>> {
-    let graph = graph_for(config, db_name);
     let only: Option<Vec<String>> = only_id.map(|i| vec![i.to_string()]);
-    let items = read_items(config, &graph, only.as_deref()).await?;
+    let items = read_items(config, db_name, only.as_deref()).await?;
     Ok(items_to_chunks(config, db_name, items))
 }
 
@@ -402,7 +466,7 @@ pub(super) async fn fetch_bead_metadata(
     }
     let mut out = HashMap::new();
     for (db, ids) in by_db {
-        for it in read_items(config, &graph_for(config, &db), Some(&ids)).await? {
+        for it in read_items(config, &db, Some(&ids)).await? {
             out.insert(
                 it.id.clone(),
                 LiveBeadMetadata {
@@ -423,7 +487,7 @@ pub(super) async fn fetch_bead_metadata(
 
 #[path = "seeds_feed.rs"]
 mod feed;
-pub use feed::{changes_page, parse_changes, ChangesPage};
+pub use feed::{changes_page, parse_changes, refresh, BoardCursor, ChangesPage, Refresh};
 
 #[cfg(test)]
 #[path = "seeds_tests.rs"]
