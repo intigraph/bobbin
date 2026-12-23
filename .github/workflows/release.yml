@@ -694,7 +694,9 @@ jobs:
     needs: [release-please, release]
     if: always() && needs.release.result == 'success'
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    # Above the 180 min readback window in verify-repository-share.py, so an
+    # absent pendant fails with that script's own message, not a job timeout.
+    timeout-minutes: 200
     permissions:
       contents: read
     env:
