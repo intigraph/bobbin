@@ -25,6 +25,14 @@ finally:
     sys.dont_write_bytecode = _previous_bytecode
 
 
+# The trusted producer builds every admitted repository serially, so a release
+# can queue behind a whole earlier run before its own build starts. The queue
+# plus the build has needed up to about 145 minutes; this allows 180.
+# The release workflow's job timeout must stay above this window.
+READBACK_ATTEMPTS = 360
+READBACK_PAUSE_SECONDS = 30
+
+
 def verify(folder, tag, revision):
     if not re.fullmatch(
         r"v\d+\.\d+\.\d+(?:[.-][A-Za-z0-9.-]+)?", tag
@@ -77,7 +85,7 @@ def publisher_admitted(value):
     raise ValueError("publisher admission must be true, false or unset")
 
 
-def wait(tag, revision, attempts=80, pause=time.sleep, run=subprocess.run, *, admitted=False):
+def wait(tag, revision, attempts=READBACK_ATTEMPTS, pause=time.sleep, run=subprocess.run, *, admitted=False):
     if not re.fullmatch(
         r"v\d+\.\d+\.\d+(?:[.-][A-Za-z0-9.-]+)?", tag
     ) or not re.fullmatch("[0-9a-f]{40}", revision):
@@ -124,7 +132,7 @@ def wait(tag, revision, attempts=80, pause=time.sleep, run=subprocess.run, *, ad
             except subprocess.TimeoutExpired:
                 last_read = "read timeout"
         if number + 1 < attempts:
-            pause(30)
+            pause(READBACK_PAUSE_SECONDS)
     raise ValueError(
         "repository pendant unverified after bounded trusted-producer wait; "
         + last_read
