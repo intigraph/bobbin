@@ -21,6 +21,13 @@ until release-please cuts the section.
 
 [#62]: https://github.com/scbrown/bobbin/issues/62
 
+## [0.38.6](https://github.com/intigraph/bobbin/compare/v0.38.5...v0.38.6) (2026-12-23)
+
+
+### Bug Fixes
+
+* **release:** warn and skip apt dispatch when the token is missing ([#277](https://github.com/intigraph/bobbin/issues/277)) ([f72b683](https://github.com/intigraph/bobbin/commit/f72b6832c211e7d38edec3e021930cfc106de2b1))
+
 ## [0.38.5](https://github.com/intigraph/bobbin/compare/v0.38.4...v0.38.5) (2026-12-23)
 
 
