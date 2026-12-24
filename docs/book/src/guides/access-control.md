@@ -16,6 +16,16 @@ Filtering happens **post-search, pre-response**: the search engine runs against 
 
 All commands that return repo-scoped results are filtered: `search`, `grep`, `context`, `related`, `refs`, `similar`, `hotspots`, `impact`, `review`, and `hook inject`. The same filtering applies to HTTP API endpoints.
 
+### Which repository a result belongs to
+
+Rules match the repository recorded when a file was indexed (`bobbin index --repo`, or the name of the source directory), not a name guessed from the path. Indexed paths are relative to their repository, so `src/lib.rs` can exist in several of them, and the first folder of a path is not a repository name.
+
+- **Issues** belong to the project in their key: `beads:<project>:<id>`.
+- **Paths without a recorded repository** (co-change and import relations) are looked up in the index. If several repositories hold the path, all of them must be allowed.
+- **Unknown owner**: the result is shown only to roles that no repository rule restricts. If results disappear for this reason, index the source again.
+
+`deny_paths` patterns match the path relative to its repository, first folder included.
+
 ## Role Resolution
 
 Your role is resolved in priority order:

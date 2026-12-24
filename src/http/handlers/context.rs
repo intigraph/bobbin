@@ -189,6 +189,7 @@ pub(super) async fn context(
         // built repo-relative (the seed-IRI path-keying fix) — else every seed misses.
         ppr_weight: state.config.search.ppr_weight,
         repo_root: Some(state.repo_root.clone()),
+        access: super::resolve_filter(&state, params.role.as_deref()),
         ..ContextConfig::default()
     };
 
@@ -217,10 +218,6 @@ pub(super) async fn context(
         .await
         .map_err(internal_error)?;
 
-    // Apply role-based access filtering
-    let access = super::resolve_filter(&state, params.role.as_deref());
-    bundle.files.retain(|f| access.is_path_allowed(&f.path));
-
     // Apply group filtering (narrow to repos in the named group)
     if let Some(ref group_name) = params.group {
         let group_repos = state.config.resolve_group(group_name).ok_or_else(|| {
@@ -244,8 +241,8 @@ pub(super) async fn context(
             }
         })?;
         bundle.files.retain(|f| {
-            let repo = RepoFilter::repo_from_path(&f.path);
-            group_repos.iter().any(|g| g == repo)
+            RepoFilter::owner(f.repo.as_deref(), &f.path)
+                .is_some_and(|owner| group_repos.iter().any(|g| g == owner))
         });
     }
 

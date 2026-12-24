@@ -1683,7 +1683,7 @@ async fn test_get_chunk_embedding() {
         .unwrap();
 
     // Retrieve the stored embedding
-    let retrieved = store.get_chunk_embedding("chunk1").await.unwrap();
+    let retrieved = store.get_chunk_embedding("chunk1", None).await.unwrap();
     assert!(retrieved.is_some());
     let retrieved = retrieved.unwrap();
     assert_eq!(retrieved.len(), 384);
@@ -1694,7 +1694,10 @@ async fn test_get_chunk_embedding() {
     }
 
     // Non-existent chunk returns None
-    let missing = store.get_chunk_embedding("nonexistent").await.unwrap();
+    let missing = store
+        .get_chunk_embedding("nonexistent", None)
+        .await
+        .unwrap();
     assert!(missing.is_none());
 }
 

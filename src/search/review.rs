@@ -25,10 +25,10 @@ pub async fn map_diff_to_chunks(
         }
 
         let chunks = vector_store
-            .get_chunks_for_file(&diff_file.path, repo)
+            .get_chunks_for_file_with_repo(&diff_file.path, repo)
             .await?;
 
-        for chunk in chunks {
+        for (chunk, chunk_repo) in chunks {
             let score = overlap_score(&chunk, diff_file);
             if score > 0.0 {
                 seeds.push(SeedChunk {
@@ -39,7 +39,7 @@ pub async fn map_diff_to_chunks(
                         added_lines: diff_file.added_lines.len(),
                         removed_lines: diff_file.removed_lines.len(),
                     },
-                    repo: None, // Diff seeds are local, no multi-repo context
+                    repo: chunk_repo,
                 });
             }
         }

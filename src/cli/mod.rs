@@ -17,7 +17,7 @@ mod hook;
 mod hooks;
 mod hotspots;
 mod impact;
-mod index;
+pub(crate) mod index;
 mod index_bead;
 mod init;
 mod log;

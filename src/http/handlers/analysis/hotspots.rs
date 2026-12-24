@@ -21,6 +21,7 @@ use super::super::{
     bad_request, detect_language, internal_error, open_metadata_store, open_vector_store, AppState,
     ErrorBody,
 };
+use super::checkout_repos;
 
 // ---------------------------------------------------------------------------
 // /hotspots
@@ -112,7 +113,8 @@ pub(crate) async fn hotspots(
     }
 
     let access = super::super::resolve_filter(&state, params.role.as_deref());
-    hotspot_items.retain(|h| access.is_path_allowed(&h.file));
+    let repos = checkout_repos(&state, &access).map_err(internal_error)?;
+    hotspot_items.retain(|h| access.is_allowed_in_all(&repos, &h.file));
     hotspot_items.sort_by(|a, b| {
         b.score
             .partial_cmp(&a.score)
@@ -199,7 +201,8 @@ pub(crate) async fn impact(
     let mut embedder = state.get_embedder().await.map_err(internal_error)?.clone();
 
     let mut backend =
-        IndexBackend::with_impact(&mut vector_store, &mut metadata_store, &mut embedder);
+        IndexBackend::with_impact(&mut vector_store, &mut metadata_store, &mut embedder)
+            .with_access(super::super::resolve_filter(&state, params.role.as_deref()));
     let results = backend
         .impact(
             &params.target,
@@ -219,10 +222,8 @@ pub(crate) async fn impact(
         }
     };
 
-    let access = super::super::resolve_filter(&state, params.role.as_deref());
-    let filtered_results: Vec<ImpactResultItem> = results
+    let results: Vec<ImpactResultItem> = results
         .iter()
-        .filter(|r| access.is_path_allowed(&r.path))
         .map(|r| ImpactResultItem {
             file: r.path.clone(),
             signal: signal_name(&r.signal).to_string(),
@@ -235,7 +236,7 @@ pub(crate) async fn impact(
         target: params.target,
         mode: mode_str.to_string(),
         depth,
-        count: filtered_results.len(),
-        results: filtered_results,
+        count: results.len(),
+        results,
     }))
 }

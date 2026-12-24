@@ -244,6 +244,7 @@ pub async fn run(args: ContextArgs, output: OutputConfig) -> Result<()> {
         // Needed to seed PPR against the coupling graph, which is keyed by
         // repo-relative paths (bobbin-jdlkh).
         repo_root: Some(repo_root.clone()),
+        access: RepoFilter::from_config(&config.access, &output.role),
         ..ContextConfig::default()
     };
 
@@ -290,25 +291,12 @@ pub async fn run(args: ContextArgs, output: OutputConfig) -> Result<()> {
         );
     }
 
-    let mut bundle = assembler
+    let bundle = assembler
         .assemble(&args.query, args.repo.as_deref())
         .await
         .context("Context assembly failed")?;
 
-    // Apply role-based access filtering to context files
-    let access_filter = RepoFilter::from_config(&config.access, &output.role);
-    bundle
-        .files
-        .retain(|f| access_filter.is_allowed(RepoFilter::repo_from_path(&f.path)));
-
     if let Some(path) = &args.capture_assembly {
-        let diagnostic = bundle
-            .capture
-            .as_mut()
-            .context("Assembly capture missing")?;
-        diagnostic
-            .candidates
-            .retain(|c| access_filter.is_allowed(RepoFilter::repo_from_path(&c.path)));
         capture::write(
             path,
             &bundle,

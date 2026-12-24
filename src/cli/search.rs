@@ -8,6 +8,7 @@ use super::OutputConfig;
 use crate::access::RepoFilter;
 use crate::config::Config;
 use crate::index::Embedder;
+use crate::search::result_key::ResultKey;
 use crate::search::{HybridSearch, SemanticSearch};
 use crate::storage::{MetadataStore, VectorStore};
 use crate::tags::{build_tag_exclude_filter, build_tag_include_filter};
@@ -200,23 +201,23 @@ impl SearchExec<'_> {
     async fn run_or_branches(&self, branches: &[String]) -> Result<Vec<SearchResult>> {
         use std::collections::HashMap;
 
-        let mut best_by_id: HashMap<String, SearchResult> = HashMap::new();
+        let mut best_by_key: HashMap<ResultKey, SearchResult> = HashMap::new();
         for branch in branches {
             let vector_store = VectorStore::open(self.lance_path)
                 .await
                 .context("Failed to open vector store")?;
             for result in self.run_one(branch, vector_store).await? {
-                let id = result.chunk.id.clone();
-                match best_by_id.get(&id) {
+                let key = result.key();
+                match best_by_key.get(&key) {
                     Some(existing) if existing.score >= result.score => {}
                     _ => {
-                        best_by_id.insert(id, result);
+                        best_by_key.insert(key, result);
                     }
                 }
             }
         }
 
-        let mut merged: Vec<SearchResult> = best_by_id.into_values().collect();
+        let mut merged: Vec<SearchResult> = best_by_key.into_values().collect();
         merged.sort_by(|a, b| {
             b.score
                 .partial_cmp(&a.score)
@@ -381,8 +382,7 @@ pub async fn run(args: SearchArgs, output: OutputConfig) -> Result<()> {
 
     // Apply role-based access filtering
     let access_filter = RepoFilter::from_config(&config.access, &output.role);
-    let mut results =
-        access_filter.filter_vec(results, |r| RepoFilter::repo_from_path(&r.chunk.file_path));
+    let mut results = access_filter.filter_results(results);
 
     // +required / -negated / /regex/ — the same post-filter the HTTP handler
     // applies, called through the shared helper so the two cannot drift.

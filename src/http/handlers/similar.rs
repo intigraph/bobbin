@@ -104,9 +104,9 @@ pub(super) async fn similar(
 
     let embedder = state.get_embedder().await.map_err(internal_error)?.clone();
 
-    let mut analyzer = SimilarityAnalyzer::new(embedder, vector_store);
     let repo_filter = params.repo.as_deref();
     let access = super::resolve_filter(&state, params.role.as_deref());
+    let mut analyzer = SimilarityAnalyzer::new(embedder, vector_store).with_access(access.clone());
 
     let response = if scan {
         let threshold = params.threshold.unwrap_or(0.90);
@@ -114,6 +114,10 @@ pub(super) async fn similar(
             .scan_duplicates(threshold, limit, repo_filter, cross_repo)
             .await
             .map_err(internal_error)?;
+        let clusters: Vec<_> = clusters
+            .into_iter()
+            .filter_map(|c| c.visible_to(&access))
+            .collect();
 
         SimilarResponse {
             mode: "scan".to_string(),
@@ -185,35 +189,6 @@ pub(super) async fn similar(
                 .collect(),
             clusters: vec![],
         }
-    };
-
-    // Apply role-based access filtering to response
-    let response = SimilarResponse {
-        results: response
-            .results
-            .into_iter()
-            .filter(|r| access.is_path_allowed(&r.file_path))
-            .collect(),
-        clusters: response
-            .clusters
-            .into_iter()
-            .filter(|c| access.is_path_allowed(&c.representative.file_path))
-            .map(|mut c| {
-                c.members.retain(|m| access.is_path_allowed(&m.file_path));
-                c.member_count = c.members.len();
-                c
-            })
-            .collect(),
-        count: 0, // recalculated below
-        ..response
-    };
-    let response = SimilarResponse {
-        count: if response.clusters.is_empty() {
-            response.results.len()
-        } else {
-            response.clusters.len()
-        },
-        ..response
     };
 
     Ok(Json(response))

@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use anyhow::{bail, Context, Result};
 
+use crate::access::RepoFilter;
 use crate::analysis::similar_edges::{edge_candidate, SimilarEdgeCandidate};
 use crate::index::Embedder;
 use crate::storage::VectorStore;
@@ -11,6 +12,8 @@ use crate::types::{Chunk, SearchResult};
 #[derive(Debug, Clone)]
 pub struct SimilarResult {
     pub chunk: Chunk,
+    /// Repository stored with the chunk
+    pub repo: Option<String>,
     pub similarity: f32,
     pub explanation: String,
 }
@@ -19,8 +22,27 @@ pub struct SimilarResult {
 #[derive(Debug, Clone)]
 pub struct DuplicateCluster {
     pub representative: Chunk,
+    /// Repository stored with the representative chunk
+    pub representative_repo: Option<String>,
     pub members: Vec<SimilarResult>,
     pub avg_similarity: f32,
+}
+
+impl DuplicateCluster {
+    /// Drop the members `access` hides. `None` if it hides the representative.
+    ///
+    /// Applied to the finished scan, not inside it: a scan can also persist its
+    /// pairs, and a caller's role must not shape what is stored.
+    pub fn visible_to(mut self, access: &RepoFilter) -> Option<Self> {
+        self.members =
+            access.filter_vec_by_path(self.members, |m| (m.repo.as_deref(), &m.chunk.file_path));
+        access
+            .is_result_allowed(
+                self.representative_repo.as_deref(),
+                &self.representative.file_path,
+            )
+            .then_some(self)
+    }
 }
 
 /// What to search for similar code to
@@ -36,6 +58,7 @@ pub enum SimilarTarget {
 pub struct SimilarityAnalyzer {
     embedder: Embedder,
     vector_store: VectorStore,
+    access: RepoFilter,
 }
 
 impl SimilarityAnalyzer {
@@ -43,7 +66,15 @@ impl SimilarityAnalyzer {
         Self {
             embedder,
             vector_store,
+            access: RepoFilter::allow_all(),
         }
+    }
+
+    /// Restrict [`Self::find_similar`], target included, to what this filter
+    /// allows. Scans are filtered with [`DuplicateCluster::visible_to`].
+    pub fn with_access(mut self, access: RepoFilter) -> Self {
+        self.access = access;
+        self
     }
 
     /// Find chunks similar to the given target
@@ -80,6 +111,7 @@ impl SimilarityAnalyzer {
             .search(&embedding, search_limit, repo)
             .await
             .context("Failed to search for similar chunks")?;
+        let results = self.access.filter_results(results);
 
         let mut similar_results = Vec::new();
         for result in results {
@@ -102,6 +134,7 @@ impl SimilarityAnalyzer {
             let explanation = build_explanation(&result);
             similar_results.push(SimilarResult {
                 chunk: result.chunk,
+                repo: result.repo,
                 similarity: result.score,
                 explanation,
             });
@@ -180,22 +213,23 @@ impl SimilarityAnalyzer {
 
         let chunks = self
             .vector_store
-            .get_chunks_for_file(&file_path, repo)
+            .get_chunks_for_file_with_repo(&file_path, repo)
             .await
             .with_context(|| format!("Failed to get chunks for file: {}", file_path))?;
+        let chunks = self.access.filter_chunks(chunks);
 
         if chunks.is_empty() {
             bail!("No chunks found for file: {}", file_path);
         }
 
-        let chunk = chunks
+        let (chunk, chunk_repo) = chunks
             .into_iter()
-            .find(|c| c.name.as_deref() == Some(chunk_name))
+            .find(|(c, _)| c.name.as_deref() == Some(chunk_name))
             .with_context(|| format!("Chunk '{}' not found in file '{}'", chunk_name, file_path))?;
 
         let embedding = self
             .vector_store
-            .get_chunk_embedding(&chunk.id)
+            .get_chunk_embedding(&chunk.id, chunk_repo.as_deref())
             .await
             .with_context(|| format!("Failed to get embedding for chunk: {}", chunk.id))?
             .with_context(|| format!("No embedding found for chunk: {}", chunk.id))?;
@@ -306,17 +340,12 @@ async fn scan_duplicates_impl(
         return Ok((vec![], vec![]));
     }
 
-    // Build lookup: chunk_id -> index
-    let id_to_idx: HashMap<String, usize> = all_chunks
+    // Build lookup: (repo, chunk_id) -> index. The id alone is not a key: it is
+    // derived from the relative path and lines, which repositories can share.
+    let key_to_idx: HashMap<(&str, &str), usize> = all_chunks
         .iter()
         .enumerate()
-        .map(|(i, (chunk, _, _))| (chunk.id.clone(), i))
-        .collect();
-
-    // Build repo lookup for cross_repo filtering
-    let id_to_repo: HashMap<&str, &str> = all_chunks
-        .iter()
-        .map(|(chunk, _, repo_name)| (chunk.id.as_str(), repo_name.as_str()))
+        .map(|(i, (chunk, _, repo_name))| ((repo_name.as_str(), chunk.id.as_str()), i))
         .collect();
 
     // Step 2: Batched self-join - find duplicate pairs
@@ -324,12 +353,12 @@ async fn scan_duplicates_impl(
     let mut pairs: Vec<(usize, usize, f32)> = Vec::new();
     let mut edge_candidates: Vec<SimilarEdgeCandidate> = Vec::new();
 
-    for (chunk, embedding, _repo_name) in &all_chunks {
+    for (idx_a, (chunk, embedding, chunk_repo)) in all_chunks.iter().enumerate() {
         // When not cross_repo, filter search to same repo
         let search_repo = if cross_repo {
             repo
         } else {
-            Some(id_to_repo[chunk.id.as_str()])
+            Some(chunk_repo.as_str())
         };
 
         let results = vector_store
@@ -346,15 +375,14 @@ async fn scan_duplicates_impl(
             }
             // Deduplicate: only keep pair where A.id < B.id
             if chunk.id < result.chunk.id {
-                if let (Some(&idx_a), Some(&idx_b)) =
-                    (id_to_idx.get(&chunk.id), id_to_idx.get(&result.chunk.id))
-                {
+                let result_repo = result.repo.as_deref().unwrap_or_default();
+                if let Some(&idx_b) = key_to_idx.get(&(result_repo, result.chunk.id.as_str())) {
                     pairs.push((idx_a, idx_b, result.score));
                     edge_candidates.push(edge_candidate(
                         chunk,
-                        id_to_repo[chunk.id.as_str()],
+                        chunk_repo,
                         &result.chunk,
-                        id_to_repo[result.chunk.id.as_str()],
+                        result_repo,
                         result.score,
                     ));
                 }
@@ -414,16 +442,17 @@ async fn scan_duplicates_impl(
         };
 
         let rep_idx = member_idxs[0];
-        let representative = all_chunks[rep_idx].0.clone();
+        let (representative, _, representative_repo) = &all_chunks[rep_idx];
 
         let members: Vec<SimilarResult> = member_idxs[1..]
             .iter()
             .map(|&idx| {
-                let (chunk, _, _) = &all_chunks[idx];
+                let (chunk, _, chunk_repo) = &all_chunks[idx];
                 let key = (rep_idx.min(idx), rep_idx.max(idx));
                 let similarity = pair_scores.get(&key).copied().unwrap_or(avg_similarity);
                 SimilarResult {
                     chunk: chunk.clone(),
+                    repo: Some(chunk_repo.clone()),
                     similarity,
                     explanation: build_explanation_from_chunk(chunk),
                 }
@@ -431,7 +460,8 @@ async fn scan_duplicates_impl(
             .collect();
 
         clusters.push(DuplicateCluster {
-            representative,
+            representative: representative.clone(),
+            representative_repo: Some(representative_repo.clone()),
             members,
             avg_similarity,
         });
