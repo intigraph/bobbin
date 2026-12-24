@@ -21,6 +21,18 @@ until release-please cuts the section.
 
 [#62]: https://github.com/scbrown/bobbin/issues/62
 
+## [0.39.0](https://github.com/intigraph/bobbin/compare/v0.38.7...v0.39.0) (2026-12-24)
+
+
+### Features
+
+* **ui:** opt-in themed skin for search controls and results ([#283](https://github.com/intigraph/bobbin/issues/283)) ([39d4dc1](https://github.com/intigraph/bobbin/commit/39d4dc1277bf4289e93616dec04dd5f02e7b36cc))
+
+
+### Bug Fixes
+
+* **storage:** outlast concurrent deletes when compacting ([#281](https://github.com/intigraph/bobbin/issues/281)) ([8c29aa9](https://github.com/intigraph/bobbin/commit/8c29aa9479c9c228c4b847c72e247e8d1347b411))
+
 ## [0.38.7](https://github.com/intigraph/bobbin/compare/v0.38.6...v0.38.7) (2026-12-23)
 
 
