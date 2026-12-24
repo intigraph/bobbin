@@ -903,7 +903,8 @@ impl VectorStore {
             Err(waited) => return Ok(MaintenanceOutcome::SkippedLockHeld { waited }),
         };
 
-        let r = self.compact_locked(&tables).await;
+        let backoff = compaction::ConflictBackoff::for_wait(wait);
+        let r = self.compact_locked(&tables, backoff).await;
         // Stamped while still holding the lock, and only for a sweep that
         // actually ran — a skip must never look like maintenance.
         self.record_maintenance(true, false);
@@ -942,7 +943,8 @@ impl VectorStore {
         // compact first, a compaction that fails takes the cheap reclaim down
         // with it and the next compaction is bigger — self-perpetuating.
         let pruned = self.prune_locked(&tables).await;
-        let compacted = self.compact_locked(&tables).await;
+        let backoff = compaction::ConflictBackoff::for_wait(wait);
+        let compacted = self.compact_locked(&tables, backoff).await;
         // THEN fold rows added since each index was built into it
         // (aegis-4h7zw8). Lance never adds new rows to an existing index on its
         // own: it text-scans them on every FTS query, so without this the
@@ -955,53 +957,6 @@ impl VectorStore {
         }
         self.record_maintenance(compacted.is_ok(), pruned.is_ok());
         pruned.and(compacted).map(|()| MaintenanceOutcome::Ran)
-    }
-
-    /// Compact every table. CALLER MUST HOLD the maintenance lock.
-    ///
-    /// One table's failure must not skip the rest — they are independent
-    /// datasets and a partial sweep still reclaims.
-    async fn compact_locked(&self, tables: &[(&'static str, &Table)]) -> Result<()> {
-        let mut first_err = None;
-        for (name, table) in tables {
-            let mut r = retry_on_conflict!(
-                table,
-                table.optimize(OptimizeAction::Compact {
-                    options: bounded_compaction_options(),
-                    remap_options: None,
-                })
-            )
-            .with_context(|| format!("Failed to compact {name} table"));
-
-            // Lance's incremental FTS-index remap can panic while compacting
-            // the chunks table. A full replacement build is the upstream-safe
-            // recovery path: it discards the broken incremental generation,
-            // after which the same bounded compaction can proceed. Never apply
-            // this to unrelated compaction errors (I/O, schema, OOM, etc.).
-            if *name == "chunks" && r.as_ref().err().is_some_and(|e| is_fts_compaction_panic(e)) {
-                tracing::warn!(
-                    error = %r.as_ref().expect_err("checked above"),
-                    "FTS incremental compaction panicked; rebuilding the FTS index and retrying once"
-                );
-                if let Err(rebuild_err) = self.rebuild_fts_index().await {
-                    r = Err(rebuild_err
-                        .context("Failed to rebuild FTS index after incremental compaction panic"));
-                } else {
-                    r = retry_on_conflict!(
-                        table,
-                        table.optimize(OptimizeAction::Compact {
-                            options: bounded_compaction_options(),
-                            remap_options: None,
-                        })
-                    )
-                    .with_context(|| "Failed to compact chunks table after FTS rebuild");
-                }
-            }
-            if let Err(e) = r {
-                first_err.get_or_insert(e);
-            }
-        }
-        first_err.map_or(Ok(()), Err)
     }
 
     /// Prune every table. CALLER MUST HOLD the maintenance lock.
@@ -3323,7 +3278,6 @@ fn str_to_chunk_type(s: &str) -> ChunkType {
 
 #[path = "lance_fts.rs"]
 mod fts;
-#[cfg(test)]
 use fts::should_rebuild_fts_after;
 
 #[cfg(test)]
@@ -3333,6 +3287,9 @@ mod tests;
 #[cfg(test)]
 #[path = "lance_edge_tests.rs"]
 mod edge_tests;
+
+#[path = "lance_compact.rs"]
+mod compaction;
 
 #[path = "lance_edges.rs"]
 mod edges;
