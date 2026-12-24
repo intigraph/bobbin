@@ -180,6 +180,319 @@ td.mono{font-family:var(--mono)}
   #page-home > div[style*="grid-template-columns"]{grid-template-columns:1fr !important}
 }
 </style>
+<!-- Opt-in skin, off unless the address has ?skin=rikuy. This block is tokens.css and
+     theme.css from intigraph/rikuy web/theme, tag rikuy-v0.16.0 (b71792e5ad18),
+     Apache-2.0, unchanged except that the @import between them is resolved here.
+     Do not edit it: replace it from a newer release. -->
+<style data-skin="theme" media="not all">
+/* Theme tokens: one colour, one meaning. tokens.json holds the same values for
+   tools that are not web pages; tests/theme-core.test.mjs keeps the two equal
+   and keeps every ink on every surface at WCAG AA. */
+:root{
+  color-scheme:dark;
+  --c-field:#0e1822;    /* page */
+  --c-panel:#172533;    /* raised surface */
+  --c-cord:#efe2c3;     /* structure and text */
+  --c-dim:#8fa0af;      /* secondary text */
+  --c-live:#5cc8b8;     /* ready: verified */
+  --c-ask:#f0a94a;      /* waiting: needs attention */
+  --c-fail:#e9715f;     /* failed or refused */
+  --c-quiet:#b9c4b5;    /* stale: gone quiet */
+  --c-hatch:#22323f;    /* unknown stripe, rules, hover */
+  --c-chart-1:#2d6fbe;  /* series colours carry no state meaning */
+  --c-chart-2:#6ab138;
+  --c-chart-3:#c54476;
+  --c-chart-4:#ad7ff4;
+  --c-chart-5:#876b01;
+  --display:"Saira Extra Condensed","Arial Narrow","Roboto Condensed",sans-serif-condensed,sans-serif;
+  --body:"Saira","Segoe UI",system-ui,sans-serif;
+  --rail:40px;
+  --rail-small:24px;
+  --control:48px;
+  --ease:cubic-bezier(.2,.7,.2,1);
+}
+/* Shared theme. Every selector starts at an rk- class: nothing here styles a
+   page that does not ask for it, and no part needs a script. README.md has the
+   markup for each part. Colours come only from the tokens. */
+
+/* Shared by all parts. --rk-tone is the state colour and --rk-paint is how a
+   rail shows it. Each part starts neutral, so a state never leaks inwards. */
+:where([class^="rk-"],[class*=" rk-"]){box-sizing:border-box;--rk-tone:var(--c-cord);--rk-paint:linear-gradient(var(--rk-tone),var(--rk-tone));--rk-hatch:repeating-linear-gradient(135deg,var(--c-panel) 0 6px,var(--c-hatch) 6px 12px);--rk-rail:var(--rail)}
+:where(.rk-sheet){--rk-tone:var(--c-ask)}
+:where([class^="rk-"],[class*=" rk-"],.rk-table tr,.rk-table td,.rk-chart *)[data-state="ready"]{--rk-tone:var(--c-live)}
+:where([class^="rk-"],[class*=" rk-"],.rk-table tr,.rk-table td,.rk-chart *)[data-state="waiting"]{--rk-tone:var(--c-ask)}
+:where([class^="rk-"],[class*=" rk-"],.rk-table tr,.rk-table td,.rk-chart *)[data-state="failed"]{--rk-tone:var(--c-fail)}
+:where([class^="rk-"],[class*=" rk-"],.rk-table tr,.rk-table td,.rk-chart *)[data-state="stale"]{--rk-tone:var(--c-quiet)}
+:where([class^="rk-"],[class*=" rk-"],.rk-table tr,.rk-table td,.rk-chart *)[data-state="unknown"]{--rk-tone:var(--c-dim);--rk-paint:repeating-linear-gradient(135deg,var(--c-dim) 0 4px,var(--c-field) 4px 10px)}
+
+/* Frame: page surface, type and side margins. Put it on body. */
+.rk-frame{margin:0;min-height:100vh;padding:32px max(40px,calc(50% - 592px)) 24px;background:var(--c-field);color:var(--c-cord);font:400 .9375rem/1.5 var(--body);-webkit-font-smoothing:antialiased;overflow-wrap:break-word;counter-reset:rk-panel}
+:where(.rk-frame,.rk-sheet) :where(a:not([class])){color:var(--c-live);text-underline-offset:3px}
+:where(.rk-panel,.rk-ask,.rk-sheet,.rk-chart)>:where(p,ul,ol){margin-block:0 8px}
+:where(.rk-ask,.rk-sheet,.rk-chart,.rk-panel) summary{min-height:var(--control);padding:12px 0;color:var(--c-live);cursor:pointer}
+
+/* Cord: the header. The elbow turns its bar down into the rail. */
+.rk-cord{display:grid;grid-template-columns:calc(var(--rk-rail) + 30px) minmax(0,1fr) auto;grid-template-rows:16px auto}
+.rk-cord::before{content:"";grid-area:1/2/2/4;margin-left:4px;border-radius:0 8px 8px 0;background:linear-gradient(90deg,var(--c-cord) calc(100% - 76px),transparent 0 calc(100% - 72px),var(--c-live) 0 calc(100% - 26px),transparent 0 calc(100% - 22px),var(--c-ask) 0)}
+.rk-elbow{grid-area:1/1/3/2;position:relative;display:block;min-height:56px;background:var(--c-cord);border-top-left-radius:36px}
+.rk-elbow::after{content:"";position:absolute;inset:16px 0 0 auto;width:30px;background:var(--c-field);border-top-left-radius:18px}
+.rk-cord>h1{grid-area:2/2/3/3;align-self:end;margin:0;padding-top:8px;font:700 2.375rem/1.1 var(--display);letter-spacing:.06em;text-transform:uppercase;overflow-wrap:anywhere}
+.rk-cord>p{grid-area:2/3/3/4;align-self:end;margin:0 0 4px;padding-left:16px;color:var(--c-dim);font-size:.8125rem}
+
+/* Rail: carries the cord down beside tabs, notes and the footer. */
+.rk-rail{min-height:26px;padding:8px 0 10px calc(var(--rk-rail) + 12px);background:var(--rk-paint) left/var(--rk-rail) 100% no-repeat}
+footer.rk-rail{margin-top:4px;border-bottom-left-radius:22px;color:var(--c-dim);font-size:.8125rem}
+
+/* Panel: a numbered rail whose tone is the state, and content on the field. */
+.rk-panel{position:relative;min-width:0;margin:4px 0 0;padding:6px 0 16px calc(var(--rk-rail) + 12px);background:var(--rk-paint) left/var(--rk-rail) 100% no-repeat;counter-increment:rk-panel}
+.rk-panel::before{content:counter(rk-panel,decimal-leading-zero);content:counter(rk-panel,decimal-leading-zero)/"";position:absolute;left:0;bottom:0;box-sizing:border-box;width:var(--rk-rail);padding:4px 5px 6px 0;color:var(--c-field);font:700 1.0625rem/1 var(--display);text-align:right}
+.rk-panel[data-state="unknown"]::before{background:var(--c-field);color:var(--c-cord)}
+.rk-panel::after{content:"";position:absolute;left:calc(var(--rk-rail)*.35);top:14px;width:calc(var(--rk-rail)*.3);aspect-ratio:1;border-radius:50%;background:var(--c-field)}
+.rk-panel>header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;margin:0 0 8px}
+.rk-panel h2{margin:0 0 8px;color:var(--rk-tone);font:700 1.1875rem/1.3 var(--display);letter-spacing:.12em;text-transform:uppercase}
+.rk-panel>header>h2{margin:0}
+.rk-panel h3{margin:0 0 6px;font:600 1rem/1.35 var(--body)}
+
+/* Grid: tiles or panels side by side, one column when they do not fit. */
+.rk-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5em),1fr));gap:6px;margin:0 0 12px}
+.rk-grid:has(>.rk-panel){grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:0 16px;margin:0}
+
+/* Metric: a dl. dt is the label, the first dd the value, later dds notes. */
+.rk-metric{min-width:0;margin:0;padding:9px 11px 8px;border-radius:4px 16px 16px 4px;background:var(--c-panel);overflow-wrap:anywhere}
+.rk-metric>dt{color:var(--c-dim);font:600 .875rem/1.1 var(--display);letter-spacing:.1em;text-transform:uppercase}
+.rk-metric>dd{margin:2px 0 0;color:var(--c-dim);font-size:.8125rem;line-height:1.35}
+.rk-metric>dt+dd{margin:0;color:var(--c-cord);font:700 2.125rem/1.05 var(--display);font-variant-numeric:tabular-nums}
+.rk-metric>dt+dd small{color:var(--c-dim);font-size:.9375rem;font-weight:600}
+.rk-metric:is([data-state="waiting"],[data-state="failed"],[data-state="stale"])>dt+dd{color:var(--rk-tone)}
+.rk-metric[data-state="unknown"]{background:var(--rk-hatch)}
+.rk-metric[data-state="unknown"]>dt+dd{color:var(--c-dim);font-size:1.5rem;line-height:1.49;letter-spacing:.06em}
+.rk-metric[data-state="unknown"]>dt+dd:empty::before{content:"Unknown"}
+
+/* Status: the state in words, with a mark whose shape also differs. */
+.rk-status{display:inline-flex;align-items:baseline;gap:8px;max-width:100%;margin:0;padding:2px 8px;border-radius:4px 10px 10px 4px;background:var(--c-panel);color:var(--rk-tone);font:600 .875rem/1.4 var(--body);overflow-wrap:break-word}
+.rk-status::before{content:"";flex:none;box-sizing:border-box;width:10px;height:10px;border:2px solid currentColor;border-radius:50%}
+.rk-status[data-state="ready"]::before{background:currentColor}
+.rk-status[data-state="failed"]::before{border-radius:0;background:currentColor;transform:rotate(45deg) scale(.85)}
+.rk-status[data-state="stale"]::before{background:linear-gradient(90deg,currentColor 50%,transparent 50%)}
+.rk-status[data-state="unknown"]{background:var(--rk-hatch)}
+.rk-status[data-state="unknown"]::before{border-width:1px;border-radius:0;background:repeating-linear-gradient(135deg,currentColor 0 1px,transparent 1px 3px)}
+.rk-status[data-state="ready"]:empty::after{content:"Ready"}
+.rk-status[data-state="waiting"]:empty::after{content:"Waiting"}
+.rk-status[data-state="failed"]:empty::after{content:"Failed"}
+.rk-status[data-state="stale"]:empty::after{content:"Stale"}
+.rk-status[data-state="unknown"]:empty::after{content:"Unknown"}
+
+/* Ask: one question. Its heading is the largest text on the card. */
+.rk-ask{min-width:0;margin:0 0 6px;padding:12px 12px 12px 14px;border-left:4px solid var(--rk-tone);border-radius:4px 16px 16px 4px;background:var(--c-panel);overflow-wrap:anywhere}
+.rk-ask[data-state="unknown"]{border-left-style:dashed;background:var(--rk-hatch)}
+.rk-ask>:is(h2,h3,h4){margin:0 0 6px;color:var(--c-cord);font:600 1.25rem/1.3 var(--body);letter-spacing:0;text-transform:none}
+.rk-ask>dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;margin:0 0 8px;font-size:.8125rem}
+.rk-ask>dl>dt{color:var(--c-dim)}
+.rk-ask>dl>dd{margin:0}
+.rk-choices{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 8px}
+
+/* Choice: outlined until it is the reader's own answer; only an answer is
+   filled. A recommendation is an amber edge, never a fill. */
+.rk-choice{display:inline-flex;flex-wrap:wrap;align-items:center;gap:0 8px;min-width:64px;max-width:100%;min-height:var(--control);margin:0;padding:8px 18px 8px 16px;border:2px solid var(--c-dim);border-radius:4px 24px 24px 4px;background:var(--c-field);color:var(--c-cord);font:600 1.125rem/1.2 var(--display);letter-spacing:.03em;text-align:left;text-decoration:none;overflow-wrap:anywhere;cursor:pointer}
+.rk-choice small{color:var(--c-dim);font-size:.875rem}
+.rk-choice input{flex:none;width:20px;height:20px;margin:0;accent-color:var(--c-field)}
+.rk-choice[data-state]{border-color:var(--rk-tone)}
+.rk-choice[data-state="unknown"]{border-style:dashed;background:var(--rk-hatch)}
+.rk-choice:is(:disabled,[aria-disabled="true"],:has(:disabled)){border-color:var(--c-hatch);background:var(--c-panel);color:var(--c-dim);cursor:not-allowed}
+.rk-choice[data-recommended="true"]{padding-left:10px;border-left:8px solid var(--c-ask)}
+.rk-choice[data-recommended="true"] small{color:var(--c-ask)}
+.rk-choice:is([aria-pressed="true"],:has(:checked)){border-color:var(--c-cord);background:var(--c-cord);color:var(--c-field)}
+.rk-choice:is([aria-pressed="true"],:has(:checked))[data-state]{border-color:var(--rk-tone)}
+.rk-choice:is([aria-pressed="true"],:has(:checked))[data-state="ready"]{background:var(--c-live)}
+.rk-choice:is([aria-pressed="true"],:has(:checked))[data-recommended="true"]{border-left-color:var(--c-ask);box-shadow:inset 3px 0 0 var(--c-field)}
+.rk-choice[aria-pressed="true"]::before{content:"✓";content:"✓"/""}
+.rk-choice[data-confirm="true"]:not(:disabled,[aria-disabled="true"]){border-color:var(--c-ask);background:var(--c-ask);color:var(--c-field);font-size:1.25rem;font-weight:700}
+.rk-choice:is([aria-pressed="true"],:has(:checked),[data-confirm="true"]:not(:disabled,[aria-disabled="true"])) small{color:inherit}
+@media(hover:hover){
+  .rk-choice:not(:disabled,[aria-disabled="true"],[aria-pressed="true"],[data-confirm="true"],:has(:checked,:disabled)):hover{background:var(--c-hatch)}
+  .rk-choice[data-confirm="true"]:not(:disabled,[aria-disabled="true"]):hover{border-color:var(--c-cord)}
+}
+
+/* Sheet: a native dialog. Centred on a wide screen, from the bottom on a phone. */
+.rk-sheet{width:min(32rem,calc(100% - 32px));max-width:none;max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);margin:auto;padding:18px 20px 20px calc(var(--rk-rail) + 18px);overflow:auto;overscroll-behavior:contain;border:0;border-radius:28px 4px 20px 28px;background:var(--rk-paint) left/var(--rk-rail) 100% no-repeat var(--c-panel);color:var(--c-cord);font:400 .9375rem/1.5 var(--body);overflow-wrap:anywhere}
+.rk-sheet::backdrop{background:var(--c-field);opacity:.85}
+.rk-sheet h2{margin:0 0 10px;color:var(--rk-tone);font:700 1.1875rem/1.2 var(--display);letter-spacing:.12em;text-transform:uppercase}
+.rk-sheet blockquote{margin:12px 0;padding:10px 14px;border-left:4px solid var(--rk-tone);background:var(--c-field);font:600 1.375rem/1.25 var(--display);letter-spacing:.02em}
+/* The actions stick to the bottom edge only when the screen is 36rem high or
+   more. Below that the offset is far outside the sheet, so they scroll with the
+   content and never cover the answer. rem follows large text; a query does not. */
+.rk-sheet .rk-choices{position:sticky;bottom:min(0px,calc((100vh - 36rem)*999));bottom:min(0px,calc((100dvh - 36rem)*999));margin:8px 0 0;padding:10px 0 4px;background:var(--c-panel)}
+.rk-sheet .rk-choice[data-confirm="true"]{flex:1}
+/* Focus on opening scrolls to this button: bring the answer above it along. */
+.rk-sheet .rk-choice[autofocus]{scroll-margin:70vh 0 8px;scroll-margin:70dvh 0 8px}
+
+/* Tabs: links with aria-current, or role=tab buttons with aria-selected. */
+.rk-tabs{display:flex;flex-wrap:wrap;gap:0 4px}
+.rk-tabs>:is(a,button){display:inline-flex;align-items:center;justify-content:center;gap:6px;box-sizing:border-box;min-height:var(--control);margin:0;padding:8px 14px;border:0;border-bottom:3px solid transparent;border-radius:0;background:none;color:var(--c-dim);font:600 1rem/1.2 var(--display);letter-spacing:.1em;text-transform:uppercase;text-decoration:none;cursor:pointer}
+.rk-tabs>:is(a,button):hover{color:var(--c-cord)}
+.rk-tabs>:is([aria-current]:not([aria-current="false"]),[aria-selected="true"]){border-bottom-color:var(--c-cord);color:var(--c-cord)}
+.rk-tabs b{padding:2px 6px;border-radius:10px;background:var(--c-hatch);color:var(--c-cord);font-size:.8125rem;letter-spacing:0}
+
+/* Table: the class goes on a wrapper that scrolls, so the page never does. */
+.rk-table{max-width:100%;margin:0 0 12px;overflow-x:auto}
+.rk-table table{width:100%;border-collapse:collapse;font-size:.875rem;text-align:left}
+.rk-table caption{padding:0 0 6px;color:var(--c-dim);font-size:.8125rem;text-align:left}
+.rk-table :is(th,td){padding:10px 12px;border-bottom:1px solid var(--c-hatch);vertical-align:top}
+.rk-table thead th{color:var(--c-dim);font:600 .875rem/1.2 var(--display);letter-spacing:.1em;text-transform:uppercase}
+.rk-table tbody th{font-weight:600}
+.rk-table [data-align="end"]{text-align:right;font-variant-numeric:tabular-nums}
+.rk-table tr[data-state]>:first-child{box-shadow:inset 4px 0 0 var(--rk-tone)}
+.rk-table :is(tr,td)[data-state="unknown"]{background:var(--rk-hatch)}
+.rk-table td[data-state="unknown"]{color:var(--c-dim)}
+
+/* Chart: a figure. A mark takes its colour from data-series (identity) or
+   data-state (meaning) and paints with currentColor. Words stay in text inks. */
+.rk-chart{min-width:0;margin:0 0 12px}
+.rk-chart>figcaption{margin:0 0 6px;font:600 1rem/1.35 var(--body)}
+.rk-chart svg{display:block;width:100%;max-width:40rem;height:auto}
+.rk-chart svg text{fill:var(--c-dim);font:500 12px/1 var(--body);font-variant-numeric:tabular-nums}
+.rk-chart svg [data-axis]{stroke:var(--c-hatch);stroke-width:1}
+.rk-chart [data-series="1"]{--rk-tone:var(--c-chart-1)}
+.rk-chart [data-series="2"]{--rk-tone:var(--c-chart-2)}
+.rk-chart [data-series="3"]{--rk-tone:var(--c-chart-3)}
+.rk-chart [data-series="4"]{--rk-tone:var(--c-chart-4)}
+.rk-chart [data-series="5"]{--rk-tone:var(--c-chart-5)}
+.rk-chart svg :is([data-series],[data-state]){color:var(--rk-tone)}
+.rk-chart svg [data-state="unknown"]{fill:none;stroke:currentColor;stroke-dasharray:4 3}
+.rk-chart>ul{display:flex;flex-wrap:wrap;gap:4px 16px;margin:8px 0;padding:0;list-style:none;font-size:.8125rem}
+.rk-chart>ul>li{display:inline-flex;align-items:center;gap:6px}
+.rk-chart>ul>li:is([data-series],[data-state])::before{content:"";box-sizing:border-box;width:12px;height:12px;border-radius:2px;background:var(--rk-tone)}
+.rk-chart>ul>li[data-state="unknown"]::before{border:1px dashed var(--rk-tone);background:none}
+
+/* Focus, and parts hidden by the page. */
+:where(.rk-frame,.rk-sheet) :focus-visible,:is(.rk-choice,.rk-sheet,.rk-table):focus-visible{outline:3px solid var(--c-ask);outline-offset:2px}
+:is(.rk-table,.rk-tabs>a,.rk-tabs>button):focus-visible{outline-offset:-3px}
+.rk-choice:has(input:focus-visible){outline:3px solid var(--c-ask);outline-offset:2px}
+.rk-choice input:focus-visible{outline:none}
+:is([class^="rk-"],[class*=" rk-"])[hidden]{display:none}
+
+@media(max-width:600px){
+  :where([class^="rk-"],[class*=" rk-"]){--rk-rail:var(--rail-small)}
+  .rk-frame{padding:10px 16px 16px}
+  .rk-cord{grid-template-columns:calc(var(--rk-rail) + 22px) minmax(0,1fr);grid-template-rows:12px auto auto}
+  .rk-cord::before{grid-area:1/2/2/3}
+  .rk-elbow{grid-area:1/1/4/2;min-height:40px;border-top-left-radius:24px}
+  .rk-elbow::after{top:12px;width:22px;border-top-left-radius:12px}
+  .rk-cord>h1{grid-area:2/2/3/3;padding-top:6px;font-size:1.5rem}
+  .rk-cord>p{grid-area:3/2/4/3;padding-left:0}
+  .rk-rail{padding-left:calc(var(--rk-rail) + 10px)}
+  .rk-panel{padding:4px 0 12px calc(var(--rk-rail) + 10px)}
+  .rk-panel::before{padding:4px 3px 4px 0;font-size:.75rem}
+  .rk-tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(5.5rem,1fr))}
+  .rk-tabs>:is(a,button){padding:4px;font-size:.9375rem;letter-spacing:.06em}
+  .rk-ask>.rk-choices>.rk-choice{flex:1 1 auto}
+  .rk-sheet{width:100%;max-height:88vh;max-height:88dvh;margin:auto 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom)) calc(var(--rk-rail) + 14px);border-radius:24px 4px 0 0}
+  .rk-sheet .rk-choices{flex-direction:column}
+  .rk-sheet .rk-choice[data-confirm="true"]{flex:none;min-height:56px}
+}
+
+/* Motion only for readers who have not asked for less. */
+@media(prefers-reduced-motion:no-preference){
+  .rk-elbow{transform-origin:top left;animation:rk-grow .7s var(--ease) both}
+  .rk-cord::before{transform-origin:left;animation:rk-sweep .7s var(--ease) .1s both}
+  .rk-choice{transition:background-color .15s,border-color .15s}
+  .rk-sheet[open]{animation:rk-rise .22s var(--ease) both}
+}
+@keyframes rk-grow{from{transform:scaleY(0)}}
+@keyframes rk-sweep{from{transform:scaleX(0)}}
+@keyframes rk-rise{from{transform:translateY(48px);opacity:0}}
+
+/* Forced colours drop fills and paint clear borders, so keep the answer, the
+   current tab's bar and the chart marks visible. */
+@media(forced-colors:active){
+  .rk-choice:is([aria-pressed="true"],:has(:checked)){forced-color-adjust:none;border-color:Highlight;background:Highlight;color:HighlightText}
+  .rk-tabs>:is(a,button){border-bottom-color:Canvas}
+  .rk-tabs>:is([aria-current]:not([aria-current="false"]),[aria-selected="true"]){border-bottom:7px solid Highlight}
+  .rk-chart :is([data-series],[data-state]){forced-color-adjust:none}
+}
+</style>
+<style data-skin="page" media="not all">
+/* This page in the theme: its own colour names mapped to the tokens, then the
+   layout of the query controls and results. */
+:root{--bg:var(--c-field);--surface:var(--c-panel);--surface2:var(--c-hatch);--border:var(--c-hatch);
+  --text:var(--c-cord);--dim:var(--c-dim);--accent:var(--c-live);--accent2:var(--c-cord);--cyan:var(--c-cord);
+  --green:var(--c-live);--amber:var(--c-ask);--red:var(--c-fail);--sans:var(--body);scroll-padding-top:72px}
+nav.rk-rail{display:block;border:0;backdrop-filter:none;padding-block:0;background-color:var(--c-field)}
+nav .pulse{display:none}
+main{max-width:none;padding:0}
+main h3{color:var(--c-cord)}
+
+/* Query controls */
+main :is(input:not([type="checkbox"]),select){min-width:0;min-height:var(--control);padding:8px 12px;
+  border:2px solid var(--c-dim);border-radius:4px;background:var(--c-panel);color:var(--c-cord);font:400 1rem/1.3 var(--body)}
+main input::placeholder{color:var(--c-dim);opacity:1}
+main input[type="number"]{flex:none;width:5rem}
+main input[type="checkbox"]{width:24px;height:24px;accent-color:var(--c-live)}
+.search-box{flex-wrap:wrap;gap:8px}
+.search-box>input[type="text"]{flex:1 1 12rem}
+.search-wrap{flex:1 1 18rem}
+.search-box label{min-height:var(--control)}
+.search-box button:hover{opacity:1}
+.syntax-btn{width:var(--control);height:var(--control);border:2px solid var(--c-dim);color:var(--c-cord);font-size:1.125rem}
+.syntax-popup{width:min(340px,calc(100vw - 88px));border:2px solid var(--c-dim);box-shadow:none}
+.skin-filters>input{flex:0 1 10rem}
+.ac-dropdown{max-height:240px;border:2px solid var(--c-dim)}
+.ac-item{padding:12px;overflow-wrap:anywhere}
+.ac-item:is(:hover,.selected){color:var(--c-cord)}
+.ac-item.selected{box-shadow:inset 6px 0 0 var(--c-cord);outline:2px solid transparent;outline-offset:-2px}
+.filter-chip{max-width:100%;min-height:32px;padding:0 0 0 10px;color:var(--c-cord);overflow-wrap:anywhere}
+.filter-chip.negated{border-color:var(--c-fail)}
+.filter-chip .chip-x{display:inline-grid;place-items:center;flex:none;width:32px;height:32px;margin:0;font-size:1rem}
+
+/* Results. The panel's rail shows amber while a search runs and coral when it fails. */
+#page-search:has(#search-results>.loading){--rk-tone:var(--c-ask)}
+#page-search:has(#search-results>.empty[style]){--rk-tone:var(--c-fail)}
+.result,.bead,.card{border-color:transparent;border-radius:4px 16px 16px 4px;overflow-wrap:anywhere}
+.card:hover{border-color:var(--c-dim)}
+.result-header{flex-wrap:wrap;gap:4px 8px}
+.result-path{min-width:0}
+span.result-path{color:var(--c-cord)}
+a.result-path{text-decoration:underline;text-underline-offset:3px}
+.result-type,.result-lines,.result-score{font:600 .875rem/1.4 var(--body)}
+.result-preview{box-sizing:content-box;max-height:5.6em;padding:8px 10px;overflow-wrap:anywhere}
+#search-results>h3{color:var(--c-quiet)!important}
+#search-results>.result[style]{border-left-color:var(--c-quiet)!important}
+.entity-badge{align-items:center;min-height:32px;padding:2px 12px;font-size:.8125rem}
+.entity-badge .badge-type{font-size:.75rem}
+.loading,.empty{padding:16px 0;text-align:left;font-style:normal}
+.loading .spinner{vertical-align:-3px}
+.empty[style*="--red"]::before{content:"";display:inline-block;width:9px;height:9px;margin-right:10px;background:currentColor;transform:rotate(45deg)}
+
+/* Numbers on the other tabs: large, and cream because they claim no state. */
+.card-header{font:600 .875rem/1.2 var(--display);letter-spacing:.1em}
+.stat-value,.stat-value:is(.accent,.green,.amber){color:var(--c-cord);font-family:var(--display);line-height:1.1}
+.detail-close{width:var(--control);height:var(--control);top:4px;right:4px}
+.detail-panel{border-radius:4px 20px 20px 4px}
+
+@media(max-width:600px){
+  nav .tabs.rk-tabs{display:flex;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  nav .tabs.rk-tabs>button{flex:none;padding:4px 12px}
+  .grid-4{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .search-wrap{flex-basis:100%}
+  .search-box>select{flex:1 1 7rem}
+  .search-box>button{flex:1;justify-content:center}
+  .skin-filters>input{flex:1 1 40%}
+  .result,.bead{padding:10px 12px}
+  .result-header>.result-path{flex:1 0 100%;padding-block:6px}
+}
+@media(prefers-reduced-motion:reduce){.spinner{animation:none}}
+</style>
+<script>
+// The skin is opt-in: add ?skin=rikuy to the address. Without it this does nothing
+// and both skin style blocks stay off. The page's own rules move into a cascade
+// layer so that the unlayered theme wins over them without !important.
+const SKIN = new URLSearchParams(location.search).get('skin') === 'rikuy';
+if (SKIN) {
+  const [page, ...skin] = document.querySelectorAll('style');
+  page.textContent = `@layer page{${page.textContent}}`;
+  skin.forEach(s => { s.media = 'all'; });
+}
+</script>
 </head>
 <body>
 <nav>
@@ -467,6 +780,92 @@ td.mono{font-family:var(--mono)}
     <div id="detail-content"><div class="loading"><div class="spinner"></div> Loading...</div></div>
   </div>
 </div>
+
+<script>
+// Skin markup: frame, header, real tabs and labelled controls. Runs before the
+// page script so that its listeners land on the tab buttons.
+if (SKIN) {
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+  const nav = $('nav'), tabs = $('.tabs', nav), pulse = $('#pulse');
+  document.body.classList.add('rk-frame');
+  $('.logo', nav).remove();
+  nav.classList.add('rk-rail');
+  nav.insertAdjacentHTML('beforebegin', `<header class="rk-cord"><span class="rk-elbow" aria-hidden="true"></span>
+    <h1>Bobbin</h1><p><span class="rk-status" role="status" data-state="unknown">Checking index</span></p></header>`);
+  $('main').insertAdjacentHTML('afterend', `<footer class="rk-rail"><a href="./" id="skin-off">Standard look</a></footer>`);
+  $('#skin-off').addEventListener('click', e => { e.preventDefault(); location.search = ''; });
+
+  // The page reports its connection as a dot colour only; say it in words too.
+  const status = $('.rk-cord .rk-status');
+  new MutationObserver(() => {
+    const ok = pulse.style.background.includes('--green');
+    status.dataset.state = ok ? 'ready' : 'failed';
+    status.textContent = ok ? 'Connected' : 'Offline';
+  }).observe(pulse, { attributeFilter: ['style'] });
+
+  tabs.classList.add('rk-tabs');
+  tabs.setAttribute('role', 'tablist');
+  tabs.setAttribute('aria-label', 'Views');
+  $$('.tab', tabs).forEach(old => {
+    const tab = document.createElement('button');
+    Object.assign(tab, { type: 'button', id: 'tab-' + old.dataset.page, className: old.className, textContent: old.textContent });
+    tab.dataset.page = old.dataset.page;
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-controls', 'page-' + old.dataset.page);
+    old.replaceWith(tab);
+    const panel = $('#page-' + old.dataset.page);
+    panel.classList.add('rk-panel');
+    panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('aria-labelledby', tab.id);
+  });
+  const syncTabs = () => $$('.tab', tabs).forEach(tab => {
+    const on = tab.classList.contains('active');
+    if (tab.getAttribute('aria-selected') === String(on)) return;
+    tab.setAttribute('aria-selected', on);
+    tab.tabIndex = on ? 0 : -1;
+    if (on) tabs.scrollLeft = tab.offsetLeft - tabs.offsetLeft - 48;
+  });
+  syncTabs();
+  new MutationObserver(syncTabs).observe(tabs, { subtree: true, attributeFilter: ['class'] });
+  tabs.addEventListener('keydown', e => {
+    const all = $$('.tab', tabs), i = all.indexOf(document.activeElement);
+    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: -1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    all.at(to % all.length).focus();
+  });
+
+  // Controls: the theme sizes them, so drop the inline sizes.
+  $$('main :is(input, select, button)').forEach(el => el.removeAttribute('style'));
+  $$('main .search-box > button, main .btn').forEach(el => el.classList.add('rk-choice'));
+  $('#search-repo').parentElement.classList.add('skin-filters');
+  const names = { 'home-search-q': 'Search query', 'search-q': 'Search query', 'search-mode': 'Search mode',
+    'context-q': 'Task description', 'context-repo': 'Repository', 'repo-filter': 'Filter files', 'bundles-repo-filter': 'Repository',
+    'beads-q': 'Search beads', 'beads-status': 'Status', 'feedback-rating': 'Rating', 'feedback-agent': 'Agent', 'knowledge-q': 'Search entities' };
+  Object.entries(names).forEach(([id, name]) => $('#' + id).setAttribute('aria-label', name));
+  $('.syntax-btn').setAttribute('aria-label', 'Query syntax help');
+  $('.detail-close').setAttribute('aria-label', 'Close');
+  const table = $('#hotspots-table');
+  table.classList.add('rk-table');
+  Object.entries({ role: 'region', 'aria-label': 'Code hotspots', tabindex: 0 }).forEach(([k, v]) => table.setAttribute(k, v));
+
+  // Things the page makes clickable without being buttons also work from the keyboard.
+  const clickable = 'main [onclick]:not(a, button)';
+  const reach = () => $$(clickable).filter(el => !el.hasAttribute('tabindex')).forEach(el => {
+    el.tabIndex = 0;
+    if (!$('a', el)) el.setAttribute('role', 'button');
+    if (el.className === 'chip-x') el.setAttribute('aria-label', 'Remove ' + el.previousSibling.textContent);
+  });
+  reach();
+  new MutationObserver(reach).observe($('main'), { subtree: true, childList: true });
+  document.addEventListener('keydown', e => {
+    if ((e.key !== 'Enter' && e.key !== ' ') || !e.target.matches(clickable)) return;
+    e.preventDefault();
+    e.target.click();
+  });
+}
+</script>
 
 <script>
 const API = '';  // same origin
