@@ -21,6 +21,13 @@ until release-please cuts the section.
 
 [#62]: https://github.com/scbrown/bobbin/issues/62
 
+## [0.39.1](https://github.com/intigraph/bobbin/compare/v0.39.0...v0.39.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **ui:** improve excluded filter contrast in the opt-in Rikuy skin ([#284](https://github.com/intigraph/bobbin/issues/284)) ([6e78439](https://github.com/intigraph/bobbin/commit/6e78439734c8f7ec4652626d6db27d2a43c6c554))
+
 ## [0.39.0](https://github.com/intigraph/bobbin/compare/v0.38.7...v0.39.0) (2026-12-24)
 
 
