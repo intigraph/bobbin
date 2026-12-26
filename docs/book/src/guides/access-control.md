@@ -17,7 +17,7 @@ Filtering happens **post-search, pre-response**: the search engine runs against 
 Role rules cover these surfaces:
 
 - **CLI**: `search`, `grep`, `context`, `similar`, `impact`, `review`, and rows from other repositories in `related`.
-- **Hooks**: the context added to a prompt (`hook inject-context`), and searches started by saved queries and reaction rules.
+- **Hooks**: the code added to a prompt (`hook inject-context`), and searches started by saved queries and reaction rules.
 - **HTTP**: `/search`, `/grep`, `/context`, `/similar`, `/refs`, `/symbols`, `/impact`, `/review`, `/related`, `/deps`, `/hotspots`, `/history`, `/repos`, and `/repos/{name}/files`.
 
 ### Where role rules do not apply
@@ -28,7 +28,8 @@ The surfaces below return results **without a role check**. Do not rely on role 
 - **CLI `hotspots`**: every matching file in the checkout is listed.
 - **CLI `related`**: rows from the same repository. They are shown without a repository name.
 - **Other CLI commands that read the index or git history**, such as `deps`, `history`, and `log`.
-- **Tool-result hook** (`hook post-tool-use`): semantic matches, co-changing files, symbol references, and callees.
+- **Prompt hook** (`hook inject-context`): the names of co-changing files it suggests when every match was already shown in the session.
+- **Tool-result hook** (`hook post-tool-use`): semantic matches, co-changing files, symbol references, and the functions those symbols call.
 - **Error hook** (`hook post-tool-use-failure`): code from files named in the error, code from their co-changing files, and the semantic search used when no file matches. With a remote server, only that last search is sent with your role.
 - **Compaction hook** (`hook session-context`): symbols and co-changing files for recently changed files.
 - **HTTP**: `/chunk/{id}`, `/read`, `/beads`, `/archive/*`, and `/injections/{id}`, which returns the stored text of an earlier injection.
