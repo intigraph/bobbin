@@ -57,11 +57,7 @@ pub(super) async fn review(
 ) -> Result<Json<ReviewResponse>, (StatusCode, Json<ErrorBody>)> {
     let vector_store = open_vector_store(&state).await.map_err(internal_error)?;
 
-    let stats = vector_store
-        .get_stats(None)
-        .await
-        .map_err(|e| internal_error(e.into()))?;
-    if stats.total_chunks == 0 {
+    if !vector_store.has_chunks().await.map_err(internal_error)? {
         return Err(internal_error(anyhow::anyhow!(
             "No indexed content. Run `bobbin index` first."
         )));

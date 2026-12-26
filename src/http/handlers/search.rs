@@ -167,11 +167,7 @@ pub(super) async fn search(
 
     let vector_store = open_vector_store(&state).await.map_err(internal_error)?;
 
-    let stats = vector_store
-        .get_stats(None)
-        .await
-        .map_err(|e| internal_error(e.into()))?;
-    if stats.total_chunks == 0 {
+    if !vector_store.has_chunks().await.map_err(internal_error)? {
         return Ok(Json(SearchResponse {
             query: params.q,
             mode: mode.to_string(),

@@ -4,6 +4,7 @@
 #![allow(private_interfaces)]
 
 mod admin;
+mod admission;
 mod analysis;
 mod archive;
 mod commands;
@@ -41,15 +42,28 @@ pub(super) use self::webhook::resolve_sources;
 
 /// Build the axum router with all routes
 pub(super) fn router(state: Arc<AppState>) -> axum::Router {
+    router_with_slots(state, crate::operational_metrics::queries::shared().clone())
+}
+
+fn router_with_slots(
+    state: Arc<AppState>,
+    slots: Arc<crate::operational_metrics::queries::Budget>,
+) -> axum::Router {
     use axum::routing::{get, post};
     use tower_http::cors::CorsLayer;
     use tower_http::trace::TraceLayer;
 
     let app = axum::Router::new()
-        .route("/", get(ui_page))
         .route("/search", get(search::search))
         .route("/grep", get(grep::grep))
         .route("/context", get(context::context))
+        .route("/review", get(review::review))
+        .route("/similar", get(similar::similar))
+        .route_layer(axum::middleware::from_fn_with_state(
+            slots,
+            admission::limit_query,
+        ))
+        .route("/", get(ui_page))
         .route("/chunk/{id}", get(search::get_chunk))
         .route("/read", get(context::read_chunk))
         .route("/related", get(analysis::related))
@@ -59,8 +73,6 @@ pub(super) fn router(state: Arc<AppState>) -> axum::Router {
         .route("/impact", get(analysis::impact))
         .route("/deps", get(analysis::deps))
         .route("/history", get(analysis::history))
-        .route("/review", get(review::review))
-        .route("/similar", get(similar::similar))
         .route("/prime", get(admin::prime))
         .route("/beads", get(archive::search_beads))
         .route("/archive/search", get(archive::archive_search))

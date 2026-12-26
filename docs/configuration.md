@@ -30,7 +30,7 @@ quipu_push_chunks = false
 quipu_push_inferred = false
 
 [server]
-# All three keys are unset by default (thin-client / serve options).
+# Remote URL, bind address and repository path prefix are unset by default.
 
 # Remote bobbin HTTP server URL for thin-client mode. When set, this machine
 # queries the remote server instead of using a local index.
@@ -38,6 +38,10 @@ quipu_push_inferred = false
 
 # Bind address for `bobbin serve --http`. Runtime fallback when unset: "0.0.0.0".
 # bind_address = "127.0.0.1"
+
+# Local HTTP and MCP queries share these slots in one server process.
+max_parallel_queries = 4
+query_wait_seconds = 5
 
 # Filesystem prefix for indexed repos on the server, used to normalize absolute
 # result paths back to repo-relative. Returned as-is when unset.
@@ -561,13 +565,23 @@ Tunes cross-agent feedback boosting. Files rated "useful" by other agents for si
 
 ### `[server]`
 
-Thin-client and HTTP-server options. All keys are unset by default.
+Thin-client and server options.
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `url` | string | _(unset)_ | Remote bobbin server URL. When set, this machine queries the remote server instead of a local index. |
 | `bind_address` | string | _(unset → `"0.0.0.0"`)_ | Bind address for `bobbin serve --http`. Runtime fallback is `0.0.0.0` when unset. |
 | `repo_path_prefix` | string | _(unset)_ | Filesystem prefix used to normalize absolute result paths back to repo-relative on the server. |
+| `max_parallel_queries` | integer | `4` | Concurrent local queries per process (0–65535). Set to 0 for unlimited concurrency. |
+| `query_wait_seconds` | integer | `5` | Seconds to wait for capacity (0–4294967295). Set to 0 to refuse immediately when full. |
+
+Set these limits in the served repository’s `.bobbin/config.toml`. Search,
+context, grep, review and similar share one limit across HTTP, command
+dispatch and local MCP tools. Forwarded calls use the destination server's
+limit. When the wait expires, HTTP returns 503 and MCP reports a tool error.
+Health checks and metrics stay available. Restart the server to apply changes.
+Use the `bobbin_queries_running` and `bobbin_queries_waiting` gauges and
+the `bobbin_queries_refused_total` counter on `/metrics` to tune the limit.
 
 For a local server sharing its index with a scheduled indexer, set
 `BOBBIN_INDEX_WRITER_LOCK` to the wrapper's existing regular lock file. Stats

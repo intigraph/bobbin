@@ -35,7 +35,7 @@
       "source": "src/mcp/server.rs",
       "subject": "http://aegis.gastown.local/ontology/code/bobbin/src%2Fmcp%2Fserver.rs",
       "summary": "The MCP server advertises the tool interface; defining source is the authority for tool names, inputs and feature conditions.",
-      "source_sha256": "c2370302450f48d96574c45cbb34f131fe33982fe286c008b780123de3f16481",
+      "source_sha256": "2e8c31621c3b46d56df0e26c54e6da080b18f3295acfe45eae36bfe6b3c908e3",
       "properties": {
         "interfaceKind": "MCP",
         "publicName": "Bobbin MCP tools"
@@ -57,7 +57,7 @@
       "source": "src/config.rs",
       "subject": "http://aegis.gastown.local/ontology/code/bobbin/src%2Fconfig.rs",
       "summary": "Configuration types define keys and defaults, including embedding.backend, embedding.model and embedding.batch_size.",
-      "source_sha256": "4b9e353211111fd96bc0cffc3d26a035f03a8ebedb2c9732c8ce4c360473715b",
+      "source_sha256": "f5940a0ef5de24e0f0cae45351fdb415b16e5f30b4ac4b4187cff475bc64de7a",
       "properties": {
         "interfaceKind": "config",
         "publicName": "Bobbin configuration types"
