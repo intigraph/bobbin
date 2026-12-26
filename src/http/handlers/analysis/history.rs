@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::index::GitAnalyzer;
 
 use super::super::{bad_request, internal_error, AppState, ErrorBody};
+use super::checkout_repos;
 
 #[derive(Deserialize)]
 pub(crate) struct HistoryParams {
@@ -66,7 +67,8 @@ pub(crate) async fn history(
     let limit = params.limit.unwrap_or(20);
 
     let access = super::super::resolve_filter(&state, params.role.as_deref());
-    if !access.is_path_allowed(&params.file) {
+    let repos = checkout_repos(&state, &access).map_err(internal_error)?;
+    if !access.is_allowed_in_all(&repos, &params.file) {
         return Err(bad_request(format!("File not found: {}", params.file)));
     }
 

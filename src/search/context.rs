@@ -5,9 +5,11 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
+use crate::access::RepoFilter;
 use crate::index::git::GitAnalyzer;
 use crate::index::Embedder;
 use crate::search::hybrid::apply_recency_boost;
+use crate::search::result_key::ResultKey;
 use crate::storage::{MetadataStore, VectorStore};
 use crate::types::{classify_file_with_rules, Chunk, ChunkType, FileCategory, MatchType};
 
@@ -200,6 +202,9 @@ pub struct ContextConfig {
     /// silent no-op. `git_analyzer` is not wired on the CLI path, so this cannot
     /// be derived from it here. See bobbin-jdlkh.
     pub repo_root: Option<std::path::PathBuf>,
+    /// Role filter, applied to every row as it is fetched. Filtering the finished
+    /// bundle would be too late: it groups chunks by path, which repos can share.
+    pub access: RepoFilter,
     /// Cross-agent feedback scores: file_path → aggregate feedback score.
     /// Files rated "useful" by other agents for similar queries get boosted.
     /// Populated by FeedbackStore::file_feedback_scores() before assembly.
@@ -250,6 +255,7 @@ impl Default for ContextConfig {
             max_bridged_chunks_per_file: 2,
             repo_path_prefix: None,
             repo_root: None,
+            access: RepoFilter::allow_all(),
             feedback_scores: None,
             feedback_boost_max: 0.3,
             feedback_boost_weight: 0.2,
@@ -440,6 +446,7 @@ struct CoupledChunkInfo {
     start_line: u32,
     end_line: u32,
     content: String,
+    repo: Option<String>,
     coupling_score: f32,
     coupled_to: String,
 }
@@ -454,6 +461,7 @@ struct NeighborChunkInfo {
     start_line: u32,
     end_line: u32,
     content: String,
+    repo: Option<String>,
     /// Derived from the anchoring seed's score
     neighbor_score: f32,
     /// Human-readable provenance: relation + the anchor chunk's name
@@ -470,10 +478,22 @@ struct KnowledgeChunkInfo {
     start_line: u32,
     end_line: u32,
     content: String,
+    repo: Option<String>,
     /// Relevance score based on graph distance and embedding similarity
     knowledge_score: f32,
     /// Entity IRI that led to discovering this chunk
     discovered_via: String,
+}
+
+/// The chunks of a file that `access` allows, with their stored repo.
+async fn visible_chunks(
+    store: &VectorStore,
+    access: &RepoFilter,
+    file_path: &str,
+    repo: Option<&str>,
+) -> Result<Vec<(Chunk, Option<String>)>> {
+    let chunks = store.get_chunks_for_file_with_repo(file_path, repo).await?;
+    Ok(access.filter_chunks(chunks))
 }
 
 impl ContextAssembler {
@@ -579,6 +599,11 @@ impl ContextAssembler {
         commit_chunks: Vec<Chunk>,
         repo: Option<&str>,
     ) -> Result<ContextBundle> {
+        let seeds = self
+            .config
+            .access
+            .filter_vec_by_path(seeds, |s| (s.repo.as_deref(), &s.chunk.file_path));
+
         // Collect unique files from seeds
         let seed_files: HashSet<String> = seeds.iter().map(|s| s.chunk.file_path.clone()).collect();
 
@@ -701,7 +726,7 @@ impl ContextAssembler {
         for seed in doc_seeds {
             let edges = self
                 .vector_store
-                .get_edges_for_chunk(&seed.chunk_id, repo)
+                .get_edges_for_chunk(&seed.chunk_id, seed.repo.as_deref().or(repo))
                 .await
                 .unwrap_or_default();
             let anchor_name = seed.name.clone().unwrap_or_else(|| seed.file_path.clone());
@@ -723,7 +748,14 @@ impl ContextAssembler {
                 if seed_ids.contains(neighbor_id.as_str()) || !seen.insert(neighbor_id.clone()) {
                     continue;
                 }
-                let Ok(Some(chunk)) = self.vector_store.get_chunk_by_id(neighbor_id).await else {
+                // Chunk ids repeat across repos; a neighbor is in the seed's own.
+                let found = self
+                    .vector_store
+                    .get_chunks_by_id_with_repo(neighbor_id, seed.repo.as_deref().or(repo))
+                    .await
+                    .unwrap_or_default();
+                let found = self.config.access.filter_chunks(found).into_iter().next();
+                let Some((chunk, chunk_repo)) = found else {
                     // Stale edge target (chunk re-hashed after an edit) — skip.
                     continue;
                 };
@@ -736,6 +768,7 @@ impl ContextAssembler {
                     start_line: chunk.start_line,
                     end_line: chunk.end_line,
                     content: chunk.content,
+                    repo: chunk_repo,
                     neighbor_score: seed.score * 0.4,
                     discovered_via: format!("{relation} {anchor_name}"),
                 });
@@ -856,14 +889,15 @@ impl ContextAssembler {
                 continue;
             }
 
-            let chunks = match self.vector_store.get_chunks_for_file(file_path, repo).await {
-                Ok(c) => c,
-                Err(_) => continue,
+            let Ok(chunks) =
+                visible_chunks(&self.vector_store, &self.config.access, file_path, repo).await
+            else {
+                continue;
             };
 
             files_fetched += 1;
 
-            for chunk in chunks.into_iter().take(max_chunks_per_file) {
+            for (chunk, chunk_repo) in chunks.into_iter().take(max_chunks_per_file) {
                 bridged_chunks.push(CoupledChunkInfo {
                     chunk_id: chunk.id.clone(),
                     file_path: chunk.file_path.clone(),
@@ -873,6 +907,7 @@ impl ContextAssembler {
                     start_line: chunk.start_line,
                     end_line: chunk.end_line,
                     content: chunk.content.clone(),
+                    repo: chunk_repo,
                     coupling_score: best_seed_score * 0.35, // Bridged files get 35% of best seed (speculative)
                     coupled_to: "bridge".to_string(),
                 });
@@ -915,15 +950,14 @@ impl ContextAssembler {
                     }
                     seen_coupled_files.insert(other_file.to_string());
 
-                    let chunks = self
-                        .vector_store
-                        .get_chunks_for_file(other_file, repo)
-                        .await?;
+                    let chunks =
+                        visible_chunks(&self.vector_store, &self.config.access, other_file, repo)
+                            .await?;
 
                     // Limit chunks per coupled file to prevent flooding from
                     // large files. Keep first 2 chunks (sorted by start_line).
                     let max_coupled_chunks = 2;
-                    for chunk in chunks.into_iter().take(max_coupled_chunks) {
+                    for (chunk, chunk_repo) in chunks.into_iter().take(max_coupled_chunks) {
                         coupled_chunks.push(CoupledChunkInfo {
                             chunk_id: chunk.id.clone(),
                             file_path: chunk.file_path.clone(),
@@ -933,6 +967,7 @@ impl ContextAssembler {
                             start_line: chunk.start_line,
                             end_line: chunk.end_line,
                             content: chunk.content.clone(),
+                            repo: chunk_repo,
                             coupling_score: coupling.score,
                             coupled_to: seed_file.clone(),
                         });
@@ -1036,9 +1071,10 @@ impl ContextAssembler {
                 .to_string();
 
             // Fetch chunks from the vector store for this entity's file
-            let chunks = match self.vector_store.get_chunks_for_file(file_path, repo).await {
-                Ok(c) => c,
-                Err(_) => continue,
+            let Ok(chunks) =
+                visible_chunks(&self.vector_store, &self.config.access, file_path, repo).await
+            else {
+                continue;
             };
 
             if chunks.is_empty() {
@@ -1051,7 +1087,7 @@ impl ContextAssembler {
             let position_decay = hop_decay.powi((idx as i32).min(max_hops as i32));
             let knowledge_score = best_seed_score * 0.3 * position_decay;
 
-            for chunk in chunks.into_iter().take(max_chunks_per_file) {
+            for (chunk, chunk_repo) in chunks.into_iter().take(max_chunks_per_file) {
                 knowledge_chunks.push(KnowledgeChunkInfo {
                     chunk_id: chunk.id.clone(),
                     file_path: chunk.file_path.clone(),
@@ -1061,6 +1097,7 @@ impl ContextAssembler {
                     start_line: chunk.start_line,
                     end_line: chunk.end_line,
                     content: chunk.content.clone(),
+                    repo: chunk_repo,
                     knowledge_score,
                     discovered_via: entity_label.clone(),
                 });
@@ -1092,6 +1129,7 @@ impl ContextAssembler {
                 self.config.extra_filter.as_deref(),
             )
             .await?;
+        let all_semantic = self.config.access.filter_results(all_semantic);
 
         // Capture top commit chunks before filtering (for commit→source bridging).
         // Limit to top 3 commits to prevent bridge explosion from many loose matches.
@@ -1123,6 +1161,7 @@ impl ContextAssembler {
             )
             .await
             .unwrap_or_default();
+        let all_keyword = self.config.access.filter_results(all_keyword);
 
         // Capture commit chunks from keyword results too (deduplicate by id, respect cap)
         if self.config.bridge_mode != BridgeMode::Off {
@@ -1148,12 +1187,12 @@ impl ContextAssembler {
         // RRF combination
         let k = self.config.rrf_k;
         let keyword_weight = 1.0 - self.config.semantic_weight;
-        let mut scores: HashMap<String, (SeedResult, f32)> = HashMap::new();
+        let mut scores: HashMap<ResultKey, (SeedResult, f32)> = HashMap::new();
 
         for (rank, result) in semantic_results.into_iter().enumerate() {
             let rrf_score = self.config.semantic_weight / (k + rank as f32 + 1.0);
             scores.insert(
-                result.chunk.id.clone(),
+                result.key(),
                 (
                     SeedResult {
                         chunk_id: result.chunk.id,
@@ -1179,7 +1218,7 @@ impl ContextAssembler {
         for (rank, result) in keyword_results.into_iter().enumerate() {
             let rrf_score = keyword_weight / (k + rank as f32 + 1.0);
             scores
-                .entry(result.chunk.id.clone())
+                .entry(result.key())
                 .and_modify(|(existing, score)| {
                     *score += rrf_score;
                     existing.match_type = Some(MatchType::Hybrid);
@@ -1906,6 +1945,7 @@ fn assemble_bundle(
             .first()
             .map(|c| c.language.clone())
             .unwrap_or_default();
+        let file_repo = chunks.first().and_then(|c| c.repo.clone());
 
         let file_score = chunks
             .iter()
@@ -1958,7 +1998,7 @@ fn assemble_bundle(
                 score: file_score,
                 coupled_to,
                 chunks: file_chunks,
-                repo: None, // Coupled files don't carry repo from coupling source
+                repo: file_repo,
             });
         }
     }
@@ -2009,6 +2049,7 @@ fn assemble_bundle(
             .first()
             .map(|c| c.language.clone())
             .unwrap_or_default();
+        let file_repo = chunks.first().and_then(|c| c.repo.clone());
         let file_score = chunks
             .iter()
             .map(|c| c.coupling_score)
@@ -2061,7 +2102,7 @@ fn assemble_bundle(
                 score: file_score,
                 coupled_to,
                 chunks: file_chunks,
-                repo: None, // Bridged files don't carry repo from bridge source
+                repo: file_repo,
             });
         }
     }
@@ -2116,6 +2157,7 @@ fn assemble_bundle(
             .first()
             .map(|c| c.language.clone())
             .unwrap_or_default();
+        let file_repo = chunks.first().and_then(|c| c.repo.clone());
         let file_score = chunks
             .iter()
             .map(|c| c.knowledge_score)
@@ -2170,7 +2212,7 @@ fn assemble_bundle(
                 score: file_score,
                 coupled_to,
                 chunks: file_chunks,
-                repo: None,
+                repo: file_repo,
             });
         }
     }
@@ -2222,6 +2264,7 @@ fn assemble_bundle(
             .first()
             .map(|c| c.language.clone())
             .unwrap_or_default();
+        let file_repo = chunks.first().and_then(|c| c.repo.clone());
         let file_score = chunks
             .iter()
             .map(|c| c.neighbor_score)
@@ -2271,7 +2314,7 @@ fn assemble_bundle(
                 score: file_score,
                 coupled_to,
                 chunks: file_chunks,
-                repo: None,
+                repo: file_repo,
             });
         }
     }
@@ -2698,6 +2741,7 @@ mod tests {
             start_line: start,
             end_line: end,
             content: "fn test() {}".to_string(),
+            repo: None,
             coupling_score,
             coupled_to: coupled_to.to_string(),
         }
@@ -2713,6 +2757,7 @@ mod tests {
             start_line: start,
             end_line: end,
             content: "neighbor body\n".to_string(),
+            repo: None,
             neighbor_score: 0.3,
             discovered_via: via.to_string(),
         }

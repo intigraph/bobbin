@@ -80,22 +80,17 @@ fn matching(root: &Path, input: &str) -> Vec<Breadcrumb> {
         .collect()
 }
 
-// Local search returns repository-relative paths; ACL parsing requires the
-// same explicit repository scope used by ordinary context rendering.
+// Checks a hit from a remote server, which may be older and send no repository.
+// A relative hit without one cannot be scoped, so it is dropped.
 fn saved_query_path_allowed(
     path: &str,
     repo: Option<&str>,
     access: &crate::access::RepoFilter,
 ) -> bool {
-    let scoped =
-        if !path.starts_with("repos/") && !path.starts_with('/') && !path.starts_with("beads:") {
-            // Without repository identity a relative hit cannot be ACL-scoped.
-            let Some(repo) = repo else { return false };
-            format!("repos/{repo}/{path}")
-        } else {
-            path.to_owned()
-        };
-    access.is_path_allowed(&scoped)
+    let scoped = ["repos/", "/", "beads:"]
+        .iter()
+        .any(|p| path.starts_with(p));
+    (scoped || repo.is_some()) && access.is_result_allowed(repo, path)
 }
 
 fn line(text: &str) -> String {
@@ -254,7 +249,16 @@ pub(super) async fn prepare(
                         )
                         .await
                         .ok()
-                        .map(|r| r.files.into_iter().map(|f| f.path).collect::<Vec<_>>())
+                        .map(|r| {
+                            r.files
+                                .into_iter()
+                                .filter(|f| {
+                                    let repo = f.repo.as_deref().or(root_name.as_deref());
+                                    saved_query_path_allowed(&f.path, repo, &access)
+                                })
+                                .map(|f| f.path)
+                                .collect::<Vec<_>>()
+                        })
                 } else {
                     let search = PendingSearch {
                         rule_name: key.rule_name.clone(),
@@ -263,6 +267,7 @@ pub(super) async fn prepare(
                         tags: Vec::new(),
                         max_lines: remaining - lines.len(),
                     };
+                    // Filtered inside the search, by the repository of each row.
                     super::run_reaction_search(
                         &search,
                         root,
@@ -283,9 +288,7 @@ pub(super) async fn prepare(
                     if lines.len() >= remaining {
                         break;
                     }
-                    if saved_query_path_allowed(&path, root_name.as_deref(), &access)
-                        && paths.insert(path.clone())
-                    {
+                    if paths.insert(path.clone()) {
                         lines.push(format!("- related: {}", line(&path)));
                     }
                 }

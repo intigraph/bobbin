@@ -7,6 +7,7 @@ pub mod preprocess;
 pub mod query;
 pub mod rerank;
 pub mod rerank_onnx;
+pub mod result_key;
 pub mod review;
 pub mod semantic;
 

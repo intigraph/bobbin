@@ -6,6 +6,7 @@
 //! OR-expanded.
 
 use super::*;
+use crate::search::result_key::ResultKey;
 use crate::search::{HybridSearch, SemanticSearch};
 use crate::types::SearchResult;
 use axum::http::StatusCode;
@@ -81,25 +82,25 @@ pub(super) async fn execute_or_search(
 ) -> Result<Vec<SearchResult>, (StatusCode, Json<ErrorBody>)> {
     use std::collections::HashMap;
 
-    let mut best_by_id: HashMap<String, SearchResult> = HashMap::new();
+    let mut best_by_key: HashMap<ResultKey, SearchResult> = HashMap::new();
 
     for branch in branches {
         let results =
             execute_single_search(state, branch, mode, limit, repo_filter, combined_filter).await?;
 
         for result in results {
-            let id = result.chunk.id.clone();
-            match best_by_id.get(&id) {
+            let key = result.key();
+            match best_by_key.get(&key) {
                 Some(existing) if existing.score >= result.score => {}
                 _ => {
-                    best_by_id.insert(id, result);
+                    best_by_key.insert(key, result);
                 }
             }
         }
     }
 
     // Sort merged results by score descending
-    let mut merged: Vec<SearchResult> = best_by_id.into_values().collect();
+    let mut merged: Vec<SearchResult> = best_by_key.into_values().collect();
     merged.sort_by(|a, b| {
         b.score
             .partial_cmp(&a.score)

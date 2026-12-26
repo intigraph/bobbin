@@ -412,3 +412,6 @@ pub(crate) fn query_sha(text: &str) -> String {
 
 #[cfg(test)]
 mod query_log_tests;
+
+#[cfg(test)]
+mod access_tests;

@@ -19,6 +19,12 @@ use std::collections::HashMap;
 use crate::config::{BeadsConfig, BeadsSource};
 use crate::types::{Chunk, ChunkType, SearchResult};
 
+/// The repo key for bead-issue chunks and their file hashes. Distinct from any
+/// source repo name so bead state never collides with a source repo that
+/// happens to be named "beads"; shared across index runs because the bead
+/// corpus is global, not per source repo.
+pub(crate) const BEADS_HASH_REPO: &str = "beads-issues";
+
 /// Live metadata for a bead, fetched from the configured store.
 #[derive(Debug, Clone)]
 pub struct LiveBeadMetadata {

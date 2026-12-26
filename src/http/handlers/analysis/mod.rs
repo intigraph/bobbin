@@ -17,9 +17,11 @@ use super::{
 mod deps;
 mod history;
 mod hotspots;
+mod owners;
 pub(super) use deps::*;
 pub(super) use history::*;
 pub(super) use hotspots::*;
+use owners::{checkout_repos, PathOwners};
 
 // ---------------------------------------------------------------------------
 // /related
@@ -83,23 +85,20 @@ pub(super) async fn related(
         .map_err(internal_error)?;
 
     let access = super::resolve_filter(&state, params.role.as_deref());
+    let others: Vec<&str> = couplings.iter().map(|c| c.other(&params.file)).collect();
+    let owners = PathOwners::lookup(&vector_store, &access, &others)
+        .await
+        .map_err(internal_error)?;
     let mut related: Vec<RelatedFile> = couplings
         .into_iter()
         .filter(|c| c.score >= threshold)
-        .map(|c| {
-            let other_path = if c.file_a == params.file {
-                c.file_b
-            } else {
-                c.file_a
-            };
-            RelatedFile {
-                path: other_path,
-                score: c.score,
-                co_changes: c.co_changes,
-                repo: None,
-            }
+        .map(|c| RelatedFile {
+            path: c.other(&params.file).to_string(),
+            score: c.score,
+            co_changes: c.co_changes,
+            repo: None,
         })
-        .filter(|r| access.is_path_allowed(&r.path))
+        .filter(|r| owners.allow(&access, &r.path))
         .collect();
 
     // Cross-repo coupled files (bo-oqny) — access-filtered inside the helper.
@@ -182,7 +181,8 @@ pub(super) async fn find_refs(
     let limit = params.limit.unwrap_or(20);
 
     let mut vector_store = open_vector_store(&state).await.map_err(internal_error)?;
-    let mut backend = IndexBackend::new(&mut vector_store);
+    let access = super::resolve_filter(&state, params.role.as_deref());
+    let mut backend = IndexBackend::new(&mut vector_store).with_access(access);
     let refs = backend
         .find_refs(
             &params.symbol,
@@ -193,32 +193,22 @@ pub(super) async fn find_refs(
         .await
         .map_err(internal_error)?;
 
-    let access = super::resolve_filter(&state, params.role.as_deref());
-
-    // Filter definition if it's in a denied repo
-    let definition = refs.definition.and_then(|d| {
-        if access.is_path_allowed(&d.file_path) {
-            Some(SymbolDefinitionOutput {
-                name: d.name,
-                chunk_type: d.chunk_type.to_string(),
-                file_path: d.file_path,
-                start_line: d.start_line,
-                end_line: d.end_line,
-                signature: d.signature,
-            })
-        } else {
-            None
-        }
+    let definition = refs.definition.map(|d| SymbolDefinitionOutput {
+        name: d.name,
+        chunk_type: d.chunk_type.to_string(),
+        file_path: d.file_path,
+        start_line: d.start_line,
+        end_line: d.end_line,
+        signature: d.signature,
     });
 
     let usages: Vec<SymbolUsageOutput> = refs
         .usages
-        .iter()
-        .filter(|u| access.is_path_allowed(&u.file_path))
+        .into_iter()
         .map(|u| SymbolUsageOutput {
-            file_path: u.file_path.clone(),
+            file_path: u.file_path,
             line: u.line,
-            context: u.context.clone(),
+            context: u.context,
         })
         .collect();
 
@@ -264,20 +254,17 @@ pub(super) async fn list_symbols(
     State(state): State<Arc<AppState>>,
     Query(params): Query<ListSymbolsParams>,
 ) -> Result<Json<ListSymbolsResponse>, (StatusCode, Json<ErrorBody>)> {
-    use crate::access::RepoFilter;
-
-    // Check role-based access for the file's repo
+    // A repo named by the caller is checked up front; without one, the stored repo
+    // of each chunk decides.
     let access = super::resolve_filter(&state, params.role.as_deref());
-    let repo_name = params
-        .repo
-        .as_deref()
-        .unwrap_or_else(|| RepoFilter::repo_from_path(&params.file));
-    if !access.is_allowed(repo_name) {
-        return Err(bad_request(format!("Repo not accessible: {}", repo_name)));
+    if let Some(repo) = params.repo.as_deref() {
+        if !access.is_allowed(repo) {
+            return Err(bad_request(format!("Repo not accessible: {}", repo)));
+        }
     }
 
     let mut vector_store = open_vector_store(&state).await.map_err(internal_error)?;
-    let mut backend = IndexBackend::new(&mut vector_store);
+    let mut backend = IndexBackend::new(&mut vector_store).with_access(access);
     let file_symbols = backend
         .list_symbols(&params.file, params.repo.as_deref())
         .await
