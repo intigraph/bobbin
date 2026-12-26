@@ -7,8 +7,8 @@ use std::collections::HashSet;
 
 use glob::Pattern;
 
-use crate::cli::index::BEADS_HASH_REPO;
 use crate::config::{AccessConfig, RoleConfig};
+use crate::index::beads::BEADS_HASH_REPO;
 use crate::types::{Chunk, SearchResult};
 
 /// Determines which repositories are visible to a given role.
