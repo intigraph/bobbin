@@ -13,3 +13,12 @@ mod tool_annotations;
 mod tools;
 
 pub use server::{run_http_server, run_server};
+
+use crate::operational_metrics::queries;
+
+pub(crate) async fn admit_query() -> Result<queries::Query<'static>, rmcp::ErrorData> {
+    queries::shared()
+        .acquire()
+        .await
+        .map_err(|message| rmcp::ErrorData::internal_error(message, None))
+}

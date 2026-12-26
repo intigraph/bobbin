@@ -42,10 +42,13 @@ pub(super) use self::webhook::resolve_sources;
 
 /// Build the axum router with all routes
 pub(super) fn router(state: Arc<AppState>) -> axum::Router {
-    router_with_slots(state, Arc::new(tokio::sync::Semaphore::new(2)))
+    router_with_slots(state, crate::operational_metrics::queries::shared().clone())
 }
 
-fn router_with_slots(state: Arc<AppState>, slots: Arc<tokio::sync::Semaphore>) -> axum::Router {
+fn router_with_slots(
+    state: Arc<AppState>,
+    slots: Arc<crate::operational_metrics::queries::Budget>,
+) -> axum::Router {
     use axum::routing::{get, post};
     use tower_http::cors::CorsLayer;
     use tower_http::trace::TraceLayer;

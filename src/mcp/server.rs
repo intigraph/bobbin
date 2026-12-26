@@ -446,7 +446,7 @@ impl BobbinMcpServer {
         if let Some(remote) = self.remote() {
             return remote.search(&req).await;
         }
-
+        let _permit = super::admit_query().await?;
         let limit = req.limit.unwrap_or(10);
         let mode = req.mode.as_deref().unwrap_or("hybrid");
 
@@ -592,7 +592,7 @@ impl BobbinMcpServer {
         if let Some(remote) = self.remote() {
             return remote.grep(&req).await;
         }
-
+        let _permit = super::admit_query().await?;
         let limit = req.limit.unwrap_or(10);
         let ignore_case = req.ignore_case.unwrap_or(false);
         let use_regex = req.regex.unwrap_or(false);
@@ -753,7 +753,7 @@ impl BobbinMcpServer {
         if let Some(remote) = self.remote() {
             return remote.context(&req).await;
         }
-
+        let _permit = super::admit_query().await?;
         let config_path = Config::config_path(&self.repo_root);
         let config = Config::load(&config_path)
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
@@ -1603,7 +1603,7 @@ impl BobbinMcpServer {
         if let Some(remote) = self.remote() {
             return Err(remote.review_unavailable());
         }
-
+        let _permit = super::admit_query().await?;
         let config_path = Config::config_path(&self.repo_root);
         let config = Config::load(&config_path)
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
@@ -1777,7 +1777,7 @@ impl BobbinMcpServer {
         if let Some(remote) = self.remote() {
             return remote.similar(&req).await;
         }
-
+        let _permit = super::admit_query().await?;
         let scan = req.scan.unwrap_or(false);
         let limit = req.limit.unwrap_or(10);
         let cross_repo = req.cross_repo.unwrap_or(false);
