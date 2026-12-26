@@ -131,6 +131,7 @@ pub(super) async fn review(
         max_bridged_files: 3,
         max_bridged_chunks_per_file: 2,
         repo_path_prefix: state.config.server.repo_path_prefix.clone(),
+        access: super::resolve_filter(&state, params.role.as_deref()),
         ..ContextConfig::default()
     };
 
@@ -140,14 +141,6 @@ pub(super) async fn review(
         .assemble_from_seeds(&diff_description, seeds, params.repo.as_deref())
         .await
         .map_err(internal_error)?;
-
-    let access = super::resolve_filter(&state, params.role.as_deref());
-    let filtered_files: Vec<ContextFileOutput> = bundle
-        .files
-        .iter()
-        .filter(|f| access.is_path_allowed(&f.path))
-        .map(to_context_file)
-        .collect();
 
     Ok(Json(ReviewResponse {
         diff_description,
@@ -164,7 +157,7 @@ pub(super) async fn review(
             max_lines: bundle.budget.max_lines,
             used_lines: bundle.budget.used_lines,
         },
-        files: filtered_files,
+        files: bundle.files.iter().map(to_context_file).collect(),
         summary: to_context_summary(&bundle.summary),
     }))
 }

@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::OutputConfig;
+use crate::access::RepoFilter;
 use crate::config::Config;
 use crate::storage::{MetadataStore, VectorStore};
 
@@ -3758,6 +3759,7 @@ async fn inject_context_inner(args: InjectContextArgs, raw: &str) -> Result<()> 
         feedback_boost_weight: config.feedback.boost_weight,
         repo_path_prefix: config.server.repo_path_prefix.clone(),
         feedback_scores,
+        access: RepoFilter::from_config(&config.access, &RepoFilter::resolve_role(None)),
         ..ContextConfig::default()
     };
 
@@ -3797,13 +3799,7 @@ async fn inject_context_inner(args: InjectContextArgs, raw: &str) -> Result<()> 
         return Ok(());
     }
 
-    // 7b. Role-based access filtering
-    let role = crate::access::RepoFilter::resolve_role(None);
-    let access_filter = crate::access::RepoFilter::from_config(&config.access, &role);
     let mut bundle = bundle;
-    bundle
-        .files
-        .retain(|f| access_filter.is_allowed(crate::access::RepoFilter::repo_from_path(&f.path)));
 
     // 7c. Filter out files already in agent context (CLAUDE.md, AGENTS.md, etc.)
     // and static product docs that waste injection budget.
@@ -4796,6 +4792,7 @@ async fn run_reaction_search(
         bridge_mode: BridgeMode::Off,
         search_limit: 10,
         extra_filter,
+        access: RepoFilter::from_config(&config.access, &RepoFilter::resolve_role(None)),
         file_type_rules: config.file_types.clone(),
         repo_affinity: detect_repo_name(cwd),
         repo_affinity_boost: config.hooks.repo_affinity_boost,

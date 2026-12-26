@@ -299,7 +299,7 @@ pub(super) async fn search(
 
     // Apply role-based access filtering
     let access = super::resolve_filter(&state, params.role.as_deref());
-    let mut results = access.filter_vec_by_path(results, |r| &r.chunk.file_path);
+    let mut results = access.filter_results(results);
 
     // Apply the content-level parts of the query the store cannot express as
     // SQL: +required, -negated / NOT, and /regex/. Shared with the CLI so both

@@ -3,8 +3,9 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
+use crate::access::RepoFilter;
 use crate::storage::VectorStore;
-use crate::types::ChunkType;
+use crate::types::{Chunk, ChunkType};
 
 /// A symbol definition found in the index
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -58,11 +59,34 @@ pub struct FileSymbols {
 /// - Case-sensitive matching
 pub struct RefAnalyzer<'a> {
     vector_store: &'a mut VectorStore,
+    access: RepoFilter,
+}
+
+impl From<Chunk> for SymbolDefinition {
+    fn from(chunk: Chunk) -> Self {
+        Self {
+            signature: chunk.content.lines().next().unwrap_or("").to_string(),
+            name: chunk.name.unwrap_or_default(),
+            chunk_type: chunk.chunk_type,
+            file_path: chunk.file_path,
+            start_line: chunk.start_line,
+            end_line: chunk.end_line,
+        }
+    }
 }
 
 impl<'a> RefAnalyzer<'a> {
     pub fn new(vector_store: &'a mut VectorStore) -> Self {
-        Self { vector_store }
+        Self {
+            vector_store,
+            access: RepoFilter::allow_all(),
+        }
+    }
+
+    /// Resolve only against chunks this filter allows.
+    pub fn with_access(mut self, access: RepoFilter) -> Self {
+        self.access = access;
+        self
     }
 
     /// Find the definition of a symbol by exact name match on indexed chunks.
@@ -90,11 +114,12 @@ impl<'a> RefAnalyzer<'a> {
     ) -> Result<Vec<SymbolDefinition>> {
         let chunks = self
             .vector_store
-            .get_chunks_by_name(symbol_name, repo)
+            .get_chunks_by_name_with_repo(symbol_name, repo)
             .await?;
+        let chunks = self.access.filter_chunks(chunks);
 
         let mut definitions = Vec::new();
-        for chunk in chunks {
+        for (chunk, _) in chunks {
             // Filter by symbol type if specified
             if let Some(st) = symbol_type {
                 let chunk_type_str = chunk.chunk_type.to_string();
@@ -103,17 +128,7 @@ impl<'a> RefAnalyzer<'a> {
                 }
             }
 
-            let signature = chunk.content.lines().next().unwrap_or("").to_string();
-
-            let name = chunk.name.unwrap_or_default();
-            definitions.push(SymbolDefinition {
-                name,
-                chunk_type: chunk.chunk_type,
-                file_path: chunk.file_path,
-                start_line: chunk.start_line,
-                end_line: chunk.end_line,
-                signature,
-            });
+            definitions.push(chunk.into());
         }
 
         Ok(definitions)
@@ -149,6 +164,7 @@ impl<'a> RefAnalyzer<'a> {
             .vector_store
             .search_fts(symbol_name, limit * 3, repo)
             .await?;
+        let fts_results = self.access.filter_results(fts_results);
 
         // Step 3 & 4: Filter out definitions, extract usage lines
         let mut usages = Vec::new();
@@ -191,23 +207,15 @@ impl<'a> RefAnalyzer<'a> {
     pub async fn list_symbols(&self, file_path: &str, repo: Option<&str>) -> Result<FileSymbols> {
         let chunks = self
             .vector_store
-            .get_chunks_for_file(file_path, repo)
+            .get_chunks_for_file_with_repo(file_path, repo)
             .await?;
 
-        let symbols = chunks
+        let symbols = self
+            .access
+            .filter_chunks(chunks)
             .into_iter()
-            .filter_map(|chunk| {
-                let name = chunk.name?;
-                let signature = chunk.content.lines().next().unwrap_or("").to_string();
-                Some(SymbolDefinition {
-                    name,
-                    chunk_type: chunk.chunk_type,
-                    file_path: chunk.file_path,
-                    start_line: chunk.start_line,
-                    end_line: chunk.end_line,
-                    signature,
-                })
-            })
+            .filter(|(chunk, _)| chunk.name.is_some())
+            .map(|(chunk, _)| chunk.into())
             .collect();
 
         Ok(FileSymbols {
@@ -249,23 +257,7 @@ impl<'a> RefAnalyzer<'a> {
             seen.insert(candidate.clone());
 
             // Try to resolve the candidate to a definition in the index
-            let chunks = self
-                .vector_store
-                .get_chunks_by_name(&candidate, repo)
-                .await?;
-
-            let definition = chunks.into_iter().next().map(|chunk| {
-                let signature = chunk.content.lines().next().unwrap_or("").to_string();
-                let name = chunk.name.unwrap_or_default();
-                SymbolDefinition {
-                    name,
-                    chunk_type: chunk.chunk_type,
-                    file_path: chunk.file_path,
-                    start_line: chunk.start_line,
-                    end_line: chunk.end_line,
-                    signature,
-                }
-            });
+            let definition = self.find_definition(&candidate, None, repo).await?;
 
             // Only include if the symbol was found in the index
             if definition.is_some() {

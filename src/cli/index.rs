@@ -14,6 +14,7 @@ use std::time::Instant;
 
 use super::OutputConfig;
 use crate::config::{Config, ContextualEmbeddingConfig};
+pub(crate) use crate::index::beads::BEADS_HASH_REPO;
 use crate::index::{beads, embedder, resolver, Embedder, Parser};
 use crate::storage::{MetadataStore, VectorStore};
 use crate::types::{Chunk, ImportDependency, ImportEdge};
@@ -32,12 +33,6 @@ use maintenance::{maintenance_lock_wait, Decision, MaintenanceReport};
 mod graph_push;
 mod profile;
 use profile::ProfileStats;
-
-/// The repo key for bead-issue chunks and their file hashes. Distinct from any
-/// source repo name so bead state never collides with a source repo that
-/// happens to be named "beads"; shared across index runs because the bead
-/// corpus is global, not per source repo.
-pub(crate) const BEADS_HASH_REPO: &str = "beads-issues";
 
 /// The repo key for archive-record chunks and their content hashes. Same
 /// rationale as [`BEADS_HASH_REPO`]: the archive corpus is global (configured

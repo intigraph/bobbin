@@ -152,7 +152,7 @@ pub(super) async fn grep(
 
     // Apply role-based access filtering
     let access = super::resolve_filter(&state, params.role.as_deref());
-    let results = access.filter_vec_by_path(results, |r| &r.chunk.file_path);
+    let results = access.filter_results(results);
 
     let filtered: Vec<crate::types::SearchResult> = results
         .into_iter()
