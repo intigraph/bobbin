@@ -1452,14 +1452,21 @@ impl VectorStore {
         Ok(search_results)
     }
 
-    /// Get the stored embedding vector for a chunk by its ID
-    pub async fn get_chunk_embedding(&self, chunk_id: &str) -> Result<Option<Vec<f32>>> {
+    /// Get the stored embedding vector for a chunk by its ID, optionally in one repo
+    pub async fn get_chunk_embedding(
+        &self,
+        chunk_id: &str,
+        repo: Option<&str>,
+    ) -> Result<Option<Vec<f32>>> {
         let table = match &self.table {
             Some(t) => t,
             None => return Ok(None),
         };
 
-        let filter = format!("id = '{}'", chunk_id.replace('\'', "''"));
+        let mut filter = format!("id = '{}'", chunk_id.replace('\'', "''"));
+        if let Some(repo) = repo {
+            filter.push_str(&format!(" AND repo = '{}'", repo.replace('\'', "''")));
+        }
 
         let results = table
             .query()
@@ -1494,106 +1501,6 @@ impl VectorStore {
                 .context("vector values have wrong type")?;
 
             return Ok(Some(values.values().to_vec()));
-        }
-
-        Ok(None)
-    }
-
-    /// Get a single chunk by its ID
-    pub async fn get_chunk_by_id(&self, chunk_id: &str) -> Result<Option<Chunk>> {
-        let table = match &self.table {
-            Some(t) => t,
-            None => return Ok(None),
-        };
-
-        let filter = format!("id = '{}'", chunk_id.replace('\'', "''"));
-
-        let results = table
-            .query()
-            .only_if(filter)
-            .execute()
-            .await
-            .context("Failed to query chunk by ID")?;
-
-        let batches: Vec<RecordBatch> = results
-            .try_collect()
-            .await
-            .context("Failed to collect chunk by ID")?;
-
-        for batch in &batches {
-            if batch.num_rows() == 0 {
-                continue;
-            }
-
-            let ids = batch
-                .column_by_name("id")
-                .context("Missing id column")?
-                .as_any()
-                .downcast_ref::<StringArray>()
-                .context("id column has wrong type")?;
-            let file_paths = batch
-                .column_by_name("file_path")
-                .context("Missing file_path column")?
-                .as_any()
-                .downcast_ref::<StringArray>()
-                .context("file_path column has wrong type")?;
-            let chunk_names = batch
-                .column_by_name("chunk_name")
-                .context("Missing chunk_name column")?
-                .as_any()
-                .downcast_ref::<StringArray>()
-                .context("chunk_name column has wrong type")?;
-            let chunk_types = batch
-                .column_by_name("chunk_type")
-                .context("Missing chunk_type column")?
-                .as_any()
-                .downcast_ref::<StringArray>()
-                .context("chunk_type column has wrong type")?;
-            let start_lines = batch
-                .column_by_name("start_line")
-                .context("Missing start_line column")?
-                .as_any()
-                .downcast_ref::<UInt32Array>()
-                .context("start_line column has wrong type")?;
-            let end_lines = batch
-                .column_by_name("end_line")
-                .context("Missing end_line column")?
-                .as_any()
-                .downcast_ref::<UInt32Array>()
-                .context("end_line column has wrong type")?;
-            let contents = batch
-                .column_by_name("content")
-                .context("Missing content column")?
-                .as_any()
-                .downcast_ref::<StringArray>()
-                .context("content column has wrong type")?;
-            let languages = batch
-                .column_by_name("language")
-                .context("Missing language column")?
-                .as_any()
-                .downcast_ref::<StringArray>()
-                .context("language column has wrong type")?;
-            let tags_col = batch
-                .column_by_name("tags")
-                .and_then(|c| c.as_any().downcast_ref::<StringArray>());
-
-            return Ok(Some(Chunk {
-                id: ids.value(0).to_string(),
-                file_path: file_paths.value(0).to_string(),
-                chunk_type: str_to_chunk_type(chunk_types.value(0)),
-                name: if chunk_names.is_null(0) {
-                    None
-                } else {
-                    Some(chunk_names.value(0).to_string())
-                },
-                start_line: start_lines.value(0),
-                end_line: end_lines.value(0),
-                content: contents.value(0).to_string(),
-                language: languages.value(0).to_string(),
-                tags: tags_col
-                    .map(|arr| arr.value(0).to_string())
-                    .unwrap_or_default(),
-            }));
         }
 
         Ok(None)
@@ -1966,114 +1873,6 @@ impl VectorStore {
         }))
     }
 
-    /// Get all chunks for a specific file path, ordered by start_line
-    pub async fn get_chunks_for_file(
-        &self,
-        file_path: &str,
-        repo: Option<&str>,
-    ) -> Result<Vec<Chunk>> {
-        let table = match &self.table {
-            Some(t) => t,
-            None => return Ok(vec![]),
-        };
-
-        let mut filter = format!("file_path = '{}'", file_path.replace('\'', "''"));
-        if let Some(repo_name) = repo {
-            filter.push_str(&format!(" AND repo = '{}'", repo_name.replace('\'', "''")));
-        }
-
-        let results = table
-            .query()
-            .only_if(filter)
-            .limit(SCAN_ALL_LIMIT)
-            .execute()
-            .await
-            .context("Failed to query chunks for file")?;
-
-        let batches: Vec<RecordBatch> = results
-            .try_collect()
-            .await
-            .context("Failed to collect chunks for file")?;
-
-        let mut chunks = Vec::new();
-        for batch in &batches {
-            let ids = batch
-                .column_by_name("id")
-                .context("Missing id column")?
-                .as_any()
-                .downcast_ref::<StringArray>()
-                .context("id column has wrong type")?;
-            let file_paths = batch
-                .column_by_name("file_path")
-                .context("Missing file_path column")?
-                .as_any()
-                .downcast_ref::<StringArray>()
-                .context("file_path column has wrong type")?;
-            let chunk_names = batch
-                .column_by_name("chunk_name")
-                .context("Missing chunk_name column")?
-                .as_any()
-                .downcast_ref::<StringArray>()
-                .context("chunk_name column has wrong type")?;
-            let chunk_types = batch
-                .column_by_name("chunk_type")
-                .context("Missing chunk_type column")?
-                .as_any()
-                .downcast_ref::<StringArray>()
-                .context("chunk_type column has wrong type")?;
-            let start_lines = batch
-                .column_by_name("start_line")
-                .context("Missing start_line column")?
-                .as_any()
-                .downcast_ref::<UInt32Array>()
-                .context("start_line column has wrong type")?;
-            let end_lines = batch
-                .column_by_name("end_line")
-                .context("Missing end_line column")?
-                .as_any()
-                .downcast_ref::<UInt32Array>()
-                .context("end_line column has wrong type")?;
-            let contents = batch
-                .column_by_name("content")
-                .context("Missing content column")?
-                .as_any()
-                .downcast_ref::<StringArray>()
-                .context("content column has wrong type")?;
-            let languages = batch
-                .column_by_name("language")
-                .context("Missing language column")?
-                .as_any()
-                .downcast_ref::<StringArray>()
-                .context("language column has wrong type")?;
-            let tags_col = batch
-                .column_by_name("tags")
-                .and_then(|c| c.as_any().downcast_ref::<StringArray>());
-
-            for i in 0..batch.num_rows() {
-                chunks.push(Chunk {
-                    id: ids.value(i).to_string(),
-                    file_path: file_paths.value(i).to_string(),
-                    chunk_type: str_to_chunk_type(chunk_types.value(i)),
-                    name: if chunk_names.is_null(i) {
-                        None
-                    } else {
-                        Some(chunk_names.value(i).to_string())
-                    },
-                    start_line: start_lines.value(i),
-                    end_line: end_lines.value(i),
-                    content: contents.value(i).to_string(),
-                    language: languages.value(i).to_string(),
-                    tags: tags_col
-                        .map(|arr| arr.value(i).to_string())
-                        .unwrap_or_default(),
-                });
-            }
-        }
-
-        chunks.sort_by_key(|c| c.start_line);
-        Ok(chunks)
-    }
-
     /// Get all chunks with their embedding vectors, optionally filtered by repo.
     /// Returns (Chunk, embedding, repo_name) tuples for bulk operations like duplicate scanning.
     pub async fn get_all_chunks_with_embeddings(
@@ -2164,109 +1963,6 @@ impl VectorStore {
         }
 
         Ok(items)
-    }
-
-    /// Get all chunks whose chunk_name matches the given name, optionally filtered by repo
-    pub async fn get_chunks_by_name(&self, name: &str, repo: Option<&str>) -> Result<Vec<Chunk>> {
-        let table = match &self.table {
-            Some(t) => t,
-            None => return Ok(vec![]),
-        };
-
-        let mut filter = format!("chunk_name = '{}'", name.replace('\'', "''"));
-        if let Some(repo_name) = repo {
-            filter.push_str(&format!(" AND repo = '{}'", repo_name.replace('\'', "''")));
-        }
-
-        let results = table
-            .query()
-            .only_if(filter)
-            .limit(SCAN_ALL_LIMIT)
-            .execute()
-            .await
-            .context("Failed to query chunks by name")?;
-
-        let batches: Vec<RecordBatch> = results
-            .try_collect()
-            .await
-            .context("Failed to collect chunks by name")?;
-
-        let mut chunks = Vec::new();
-        for batch in &batches {
-            let ids = batch
-                .column_by_name("id")
-                .context("Missing id column")?
-                .as_any()
-                .downcast_ref::<StringArray>()
-                .context("id column has wrong type")?;
-            let file_paths = batch
-                .column_by_name("file_path")
-                .context("Missing file_path column")?
-                .as_any()
-                .downcast_ref::<StringArray>()
-                .context("file_path column has wrong type")?;
-            let chunk_names = batch
-                .column_by_name("chunk_name")
-                .context("Missing chunk_name column")?
-                .as_any()
-                .downcast_ref::<StringArray>()
-                .context("chunk_name column has wrong type")?;
-            let chunk_types = batch
-                .column_by_name("chunk_type")
-                .context("Missing chunk_type column")?
-                .as_any()
-                .downcast_ref::<StringArray>()
-                .context("chunk_type column has wrong type")?;
-            let start_lines = batch
-                .column_by_name("start_line")
-                .context("Missing start_line column")?
-                .as_any()
-                .downcast_ref::<UInt32Array>()
-                .context("start_line column has wrong type")?;
-            let end_lines = batch
-                .column_by_name("end_line")
-                .context("Missing end_line column")?
-                .as_any()
-                .downcast_ref::<UInt32Array>()
-                .context("end_line column has wrong type")?;
-            let contents = batch
-                .column_by_name("content")
-                .context("Missing content column")?
-                .as_any()
-                .downcast_ref::<StringArray>()
-                .context("content column has wrong type")?;
-            let languages = batch
-                .column_by_name("language")
-                .context("Missing language column")?
-                .as_any()
-                .downcast_ref::<StringArray>()
-                .context("language column has wrong type")?;
-            let tags_col = batch
-                .column_by_name("tags")
-                .and_then(|c| c.as_any().downcast_ref::<StringArray>());
-
-            for i in 0..batch.num_rows() {
-                chunks.push(Chunk {
-                    id: ids.value(i).to_string(),
-                    file_path: file_paths.value(i).to_string(),
-                    chunk_type: str_to_chunk_type(chunk_types.value(i)),
-                    name: if chunk_names.is_null(i) {
-                        None
-                    } else {
-                        Some(chunk_names.value(i).to_string())
-                    },
-                    start_line: start_lines.value(i),
-                    end_line: end_lines.value(i),
-                    content: contents.value(i).to_string(),
-                    language: languages.value(i).to_string(),
-                    tags: tags_col
-                        .map(|arr| arr.value(i).to_string())
-                        .unwrap_or_default(),
-                });
-            }
-        }
-
-        Ok(chunks)
     }
 
     /// Get index statistics, optionally filtered by repo
@@ -3290,6 +2986,9 @@ mod edge_tests;
 
 #[path = "lance_compact.rs"]
 mod compaction;
+
+#[path = "lance_chunks.rs"]
+mod chunks;
 
 #[path = "lance_edges.rs"]
 mod edges;

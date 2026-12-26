@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use crate::config::SearchConfig;
 use crate::index::Embedder;
 use crate::search::rerank::{self, RerankerConfig};
+use crate::search::result_key::ResultKey;
 use crate::storage::VectorStore;
 use crate::types::{MatchType, SearchResult};
 
@@ -210,13 +211,13 @@ impl HybridSearch {
         let keyword_weight = 1.0 - semantic_weight;
         let k = rrf_k;
 
-        // Build a map of chunk_id -> (best_result, combined_score)
-        let mut scores: HashMap<String, (SearchResult, f32)> = HashMap::new();
+        // Build a map of (repo, chunk_id) -> (best_result, combined_score)
+        let mut scores: HashMap<ResultKey, (SearchResult, f32)> = HashMap::new();
 
         // Add semantic results with RRF scoring
         for (rank, result) in semantic_results.into_iter().enumerate() {
             let rrf_score = semantic_weight / (k + rank as f32 + 1.0);
-            scores.insert(result.chunk.id.clone(), (result, rrf_score));
+            scores.insert(result.key(), (result, rrf_score));
         }
 
         // Add keyword results, combining scores if already present
@@ -224,7 +225,7 @@ impl HybridSearch {
             let rrf_score = keyword_weight / (k + rank as f32 + 1.0);
 
             scores
-                .entry(result.chunk.id.clone())
+                .entry(result.key())
                 .and_modify(|(existing, score)| {
                     *score += rrf_score;
                     existing.match_type = Some(MatchType::Hybrid);

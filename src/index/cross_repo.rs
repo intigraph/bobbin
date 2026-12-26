@@ -241,7 +241,7 @@ pub fn compute_and_store_cross_repo(ms: &MetadataStore, config: &Config) -> Resu
 ///
 /// This is the single security chokepoint for cross-repo reads (sentinel-reviewed,
 /// bo-oqny AC#5). Every result is the file on the *opposite* side of the seed and
-/// is dropped unless `filter.is_path_allowed` permits its repo — so a role denying
+/// is dropped unless `filter.is_result_allowed` permits its repo — so a role denying
 /// repo X never receives repo-X files via a coupling edge. `seed_repo` is `None`
 /// when the caller cannot resolve the seed's repo (single-repo store); matching
 /// then falls back to path alone, but the *result* is still access-filtered.
@@ -274,10 +274,8 @@ pub fn related_cross_repo(
         if other_repo.trim().is_empty() || other_path.trim().is_empty() {
             continue;
         }
-        // SECURITY: build a synthetic `repos/<repo>/<path>` so RepoFilter extracts
-        // the correct repo AND applies any deny_paths to the repo-relative path.
-        let synthetic = format!("repos/{}/{}", other_repo, other_path);
-        if !filter.is_path_allowed(&synthetic) {
+        // SECURITY: the edge records the repo; check it AND any deny_paths.
+        if !filter.is_result_allowed(Some(&other_repo), &other_path) {
             continue;
         }
         out.push(CrossRepoRelated {

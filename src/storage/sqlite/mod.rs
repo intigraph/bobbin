@@ -154,6 +154,18 @@ mod coupling;
 mod files;
 mod lineage;
 mod schema;
+
+impl FileCoupling {
+    /// The file coupled with `file`.
+    pub fn other(&self, file: &str) -> &str {
+        if self.file_a == file {
+            &self.file_b
+        } else {
+            &self.file_a
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;
 

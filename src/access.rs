@@ -8,6 +8,8 @@ use std::collections::HashSet;
 use glob::Pattern;
 
 use crate::config::{AccessConfig, RoleConfig};
+use crate::index::beads::BEADS_HASH_REPO;
+use crate::types::{Chunk, SearchResult};
 
 /// Determines which repositories are visible to a given role.
 #[derive(Debug, Clone)]
@@ -93,106 +95,146 @@ impl RepoFilter {
         self.default_allow
     }
 
-    /// Filter a list of results, keeping only those from allowed repos.
-    /// The `repo_extractor` function extracts the repo name from each item.
-    pub fn filter_vec<T, F>(&self, items: Vec<T>, repo_extractor: F) -> Vec<T>
-    where
-        F: Fn(&T) -> &str,
-    {
-        items
+    /// Check one indexed row: `repo` is the repository stored with it, `file_path`
+    /// its stored path.
+    ///
+    /// The stored repository decides, because indexed paths are relative to their
+    /// repository: `src/lib.rs` names no repository, and the first folder of
+    /// `other/src/lib.rs` is only a folder. Two things in a path still count:
+    ///
+    /// - Issue rows share one stored repository; the project that owns the issue
+    ///   is in the generated key `beads:<project>:<id>`.
+    /// - An explicit `repos/<name>/` checkout in the path can only add a denial.
+    ///
+    /// Without a stored repository, only such an explicit scope identifies the
+    /// owner. Otherwise the owner is unknown and the row is visible only to a role
+    /// that may read every repository.
+    pub fn is_result_allowed(&self, repo: Option<&str>, file_path: &str) -> bool {
+        let repo = repo.map(str::trim).filter(|r| !r.is_empty());
+        let owner_allowed = match Self::owner(repo, file_path) {
+            Some(owner) => self.is_allowed(owner),
+            None => self.allows_every_repo(),
+        };
+        let explicitly_denied = [repo, Self::explicit_scope(file_path)]
             .into_iter()
-            .filter(|item| self.is_allowed(repo_extractor(item)))
-            .collect()
+            .flatten()
+            .any(|name| self.matches_any(&self.denied, name));
+        owner_allowed && !explicitly_denied && !self.is_path_denied(repo, file_path)
     }
 
-    /// Check if a full file path is allowed (repo-level + path-level filtering).
-    ///
-    /// This checks both the repo-level access (same as `is_allowed`) and any
-    /// `deny_paths` patterns configured for the role.
+    /// The repository a row belongs to, or the project for an issue row. `None`
+    /// if nothing recorded it.
+    pub fn owner<'r>(repo: Option<&'r str>, file_path: &'r str) -> Option<&'r str> {
+        match repo {
+            Some(BEADS_HASH_REPO) if file_path.starts_with("beads:") => {
+                Self::explicit_scope(file_path)
+            }
+            Some(repo) => Some(repo),
+            None => Self::explicit_scope(file_path),
+        }
+    }
+
+    /// Check a path whose repository was not recorded. See [`Self::is_result_allowed`].
     pub fn is_path_allowed(&self, file_path: &str) -> bool {
-        let repo = Self::repo_from_path(file_path);
-        if !self.is_allowed(repo) {
+        self.is_result_allowed(None, file_path)
+    }
+
+    /// Check a path that may belong to any of `repos`: every one must be allowed.
+    ///
+    /// For relations that are stored by path alone. An empty list means the owner
+    /// is unknown.
+    pub fn is_allowed_in_all<'r>(
+        &self,
+        repos: impl IntoIterator<Item = &'r String>,
+        file_path: &str,
+    ) -> bool {
+        let mut repos = repos.into_iter().peekable();
+        if repos.peek().is_none() {
+            return self.is_path_allowed(file_path);
+        }
+        repos.all(|repo| self.is_result_allowed(Some(repo), file_path))
+    }
+
+    /// Whether this filter can never hide anything.
+    pub fn is_unrestricted(&self) -> bool {
+        self.allows_every_repo() && self.denied_paths.is_empty()
+    }
+
+    /// Keep the results whose stored `(repository, path)` is allowed.
+    pub fn filter_vec_by_path<T, F>(&self, mut items: Vec<T>, identity: F) -> Vec<T>
+    where
+        F: Fn(&T) -> (Option<&str>, &str),
+    {
+        items.retain(|item| {
+            let (repo, path) = identity(item);
+            self.is_result_allowed(repo, path)
+        });
+        items
+    }
+
+    /// [`Self::filter_vec_by_path`] for search results.
+    pub fn filter_results(&self, results: Vec<SearchResult>) -> Vec<SearchResult> {
+        self.filter_vec_by_path(results, |r| (r.repo.as_deref(), &r.chunk.file_path))
+    }
+
+    /// [`Self::filter_vec_by_path`] for chunks looked up with their repository.
+    pub fn filter_chunks(
+        &self,
+        chunks: Vec<(Chunk, Option<String>)>,
+    ) -> Vec<(Chunk, Option<String>)> {
+        self.filter_vec_by_path(chunks, |(c, repo)| (repo.as_deref(), &c.file_path))
+    }
+
+    fn allows_every_repo(&self) -> bool {
+        self.denied.is_empty()
+            && match &self.allowed {
+                Some(allowed) => allowed.contains("*"),
+                None => self.default_allow,
+            }
+    }
+
+    /// Whether a `deny_paths` pattern matches the path relative to its repository.
+    ///
+    /// A path can be stored relative, absolute, or under `repos/<name>/`, so each
+    /// reading is tried; an extra reading can only add a denial.
+    fn is_path_denied(&self, repo: Option<&str>, file_path: &str) -> bool {
+        if self.denied_paths.is_empty() {
             return false;
         }
-
-        // Check deny_paths patterns against the path relative to repo root
-        if !self.denied_paths.is_empty() {
-            // Extract path after repo name (e.g. "src/main.rs" from "/var/lib/bobbin/repos/aegis/src/main.rs")
-            let rel_path = Self::path_after_repo(file_path);
-            for pattern in &self.denied_paths {
-                if pattern.matches(rel_path) {
-                    return false;
-                }
-            }
-        }
-
-        true
-    }
-
-    /// Filter a list of results by file path, keeping only those from allowed repos
-    /// and not matching deny_paths patterns.
-    pub fn filter_vec_by_path<T, F>(&self, items: Vec<T>, path_extractor: F) -> Vec<T>
-    where
-        F: Fn(&T) -> &str,
-    {
-        items
+        let below_checkout = Self::split_checkout(file_path).map(|(_, rest)| rest);
+        let below_repo = repo
+            .filter(|_| file_path.starts_with('/'))
+            .and_then(|repo| {
+                let dir = format!("/{repo}/");
+                file_path.find(&dir).map(|i| &file_path[i + dir.len()..])
+            });
+        // Owner unknown: the first folder may be the repository.
+        let below_first = match repo {
+            None => file_path.split_once('/').map(|(_, rest)| rest),
+            Some(_) => None,
+        };
+        [Some(file_path), below_checkout, below_repo, below_first]
             .into_iter()
-            .filter(|item| self.is_path_allowed(path_extractor(item)))
-            .collect()
+            .flatten()
+            .any(|path| self.denied_paths.iter().any(|p| p.matches(path)))
     }
 
-    /// Extract repo name from a file path like `/var/lib/bobbin/repos/aegis/src/main.rs`.
-    /// Returns the segment after "repos/" or the first path component.
-    pub fn repo_from_path(path: &str) -> &str {
-        // Bead chunks have synthetic paths `beads:<rig>:<id>` (no slashes). Scope
-        // their access to the owning rig so per-rig deny rules apply — otherwise
-        // the whole `beads:<rig>:<id>` string is treated as the repo, matches no
-        // deny rule, and falls through default_allow=true (security gap GH#13/bo-y0z).
+    /// The owner a path names explicitly: the project of an issue key, or the
+    /// checkout below `repos/`. A plain relative path names none.
+    fn explicit_scope(path: &str) -> Option<&str> {
         if let Some(rest) = path.strip_prefix("beads:") {
-            return rest.split(':').next().unwrap_or(rest);
+            return Some(rest.split(':').next().unwrap_or(rest));
         }
-        // Look for "/repos/<name>/" pattern (absolute paths)
-        if let Some(idx) = path.find("/repos/") {
-            let after = &path[idx + 7..]; // skip "/repos/"
-            if let Some(slash) = after.find('/') {
-                return &after[..slash];
-            }
-            return after;
-        }
-        // Handle "repos/<name>/..." (relative paths starting with repos/)
-        if let Some(after) = path.strip_prefix("repos/") {
-            if let Some(slash) = after.find('/') {
-                return &after[..slash];
-            }
-            return after;
-        }
-        // Fallback: first path component (for relative paths like "aegis/src/main.rs")
-        path.split('/').next().unwrap_or(path)
+        Self::split_checkout(path).map(|(name, _)| name)
     }
 
-    /// Extract the path after the repo name from a full file path.
-    /// E.g. "/var/lib/bobbin/repos/aegis/src/main.rs" → "src/main.rs"
-    fn path_after_repo(path: &str) -> &str {
-        // Look for "/repos/<name>/" pattern
-        if let Some(idx) = path.find("/repos/") {
-            let after = &path[idx + 7..]; // skip "/repos/"
-            if let Some(slash) = after.find('/') {
-                return &after[slash + 1..];
-            }
-            return "";
-        }
-        // Handle "repos/<name>/..."
-        if let Some(after) = path.strip_prefix("repos/") {
-            if let Some(slash) = after.find('/') {
-                return &after[slash + 1..];
-            }
-            return "";
-        }
-        // Fallback: everything after first slash
-        if let Some(slash) = path.find('/') {
-            return &path[slash + 1..];
-        }
-        path
+    /// Split `[<prefix>/]repos/<name>/<rest>` into `(name, rest)`.
+    fn split_checkout(path: &str) -> Option<(&str, &str)> {
+        let after = match path.find("/repos/") {
+            Some(i) => &path[i + "/repos/".len()..],
+            None => path.strip_prefix("repos/")?,
+        };
+        Some(after.split_once('/').unwrap_or((after, "")))
     }
 
     /// Resolve the effective role from explicit value, env vars, or default.
@@ -269,348 +311,5 @@ impl RepoFilter {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::config::RoleConfig;
-
-    fn make_config(default_allow: bool, roles: Vec<RoleConfig>) -> AccessConfig {
-        AccessConfig {
-            default_allow,
-            roles,
-        }
-    }
-
-    fn role(name: &str, allow: &[&str], deny: &[&str]) -> RoleConfig {
-        RoleConfig {
-            name: name.to_string(),
-            allow: allow.iter().map(|s| s.to_string()).collect(),
-            deny: deny.iter().map(|s| s.to_string()).collect(),
-            deny_paths: vec![],
-        }
-    }
-
-    fn role_with_paths(
-        name: &str,
-        allow: &[&str],
-        deny: &[&str],
-        deny_paths: &[&str],
-    ) -> RoleConfig {
-        RoleConfig {
-            name: name.to_string(),
-            allow: allow.iter().map(|s| s.to_string()).collect(),
-            deny: deny.iter().map(|s| s.to_string()).collect(),
-            deny_paths: deny_paths.iter().map(|s| s.to_string()).collect(),
-        }
-    }
-
-    #[test]
-    fn test_no_config_allows_everything() {
-        let config = make_config(true, vec![]);
-        let filter = RepoFilter::from_config(&config, "anything");
-        assert!(filter.is_allowed("aegis"));
-        assert!(filter.is_allowed("personal-planning"));
-        assert!(filter.is_allowed("cv"));
-    }
-
-    #[test]
-    fn test_default_role_deny() {
-        let config = make_config(
-            true,
-            vec![role("default", &[], &["personal-planning", "cv", "resume"])],
-        );
-        let filter = RepoFilter::from_config(&config, "unknown-agent");
-        assert!(filter.is_allowed("aegis"));
-        assert!(filter.is_allowed("bobbin"));
-        assert!(!filter.is_allowed("personal-planning"));
-        assert!(!filter.is_allowed("cv"));
-        assert!(!filter.is_allowed("resume"));
-    }
-
-    #[test]
-    fn test_human_sees_everything() {
-        let config = make_config(
-            true,
-            vec![
-                role("default", &[], &["personal-planning", "cv"]),
-                role("human", &["*"], &[]),
-            ],
-        );
-        let filter = RepoFilter::from_config(&config, "human");
-        assert!(filter.is_allowed("personal-planning"));
-        assert!(filter.is_allowed("cv"));
-        assert!(filter.is_allowed("aegis"));
-    }
-
-    #[test]
-    fn test_deny_overrides_allow() {
-        let config = make_config(true, vec![role("test", &["*"], &["secret-repo"])]);
-        let filter = RepoFilter::from_config(&config, "test");
-        assert!(filter.is_allowed("aegis"));
-        assert!(!filter.is_allowed("secret-repo"));
-    }
-
-    #[test]
-    fn test_wildcard_role_matching() {
-        let config = make_config(
-            false,
-            vec![role("aegis/*", &["aegis", "bobbin", "gastown"], &[])],
-        );
-        let filter = RepoFilter::from_config(&config, "aegis/crew/ian");
-        assert!(filter.is_allowed("aegis"));
-        assert!(filter.is_allowed("bobbin"));
-        assert!(!filter.is_allowed("personal-planning"));
-    }
-
-    #[test]
-    fn test_most_specific_wildcard_wins() {
-        let config = make_config(
-            false,
-            vec![
-                role("aegis/*", &["aegis", "bobbin"], &[]),
-                role(
-                    "aegis/crew/*",
-                    &["aegis", "bobbin", "gastown", "homelab-mcp"],
-                    &[],
-                ),
-            ],
-        );
-        // aegis/crew/ian should match aegis/crew/* (more specific) over aegis/*
-        let filter = RepoFilter::from_config(&config, "aegis/crew/ian");
-        assert!(filter.is_allowed("homelab-mcp"));
-
-        // aegis/polecats/alpha should match aegis/* (less specific)
-        let filter2 = RepoFilter::from_config(&config, "aegis/polecats/alpha");
-        assert!(!filter2.is_allowed("homelab-mcp"));
-        assert!(filter2.is_allowed("bobbin"));
-    }
-
-    #[test]
-    fn test_exact_match_over_wildcard() {
-        let config = make_config(
-            false,
-            vec![
-                role("aegis/*", &["aegis"], &[]),
-                role(
-                    "aegis/crew/ian",
-                    &["aegis", "bobbin", "personal-planning"],
-                    &[],
-                ),
-            ],
-        );
-        let filter = RepoFilter::from_config(&config, "aegis/crew/ian");
-        assert!(filter.is_allowed("personal-planning"));
-    }
-
-    #[test]
-    fn test_default_allow_false_no_match() {
-        let config = make_config(false, vec![role("human", &["*"], &[])]);
-        // Unknown role, no default role defined, default_allow=false
-        let filter = RepoFilter::from_config(&config, "random-agent");
-        assert!(!filter.is_allowed("aegis"));
-    }
-
-    #[test]
-    fn test_default_allow_true_no_match() {
-        let config = make_config(true, vec![role("human", &["*"], &[])]);
-        // Unknown role, no default role defined, default_allow=true
-        let filter = RepoFilter::from_config(&config, "random-agent");
-        assert!(filter.is_allowed("aegis"));
-    }
-
-    #[test]
-    fn test_filter_vec() {
-        let config = make_config(true, vec![role("default", &[], &["secret"])]);
-        let filter = RepoFilter::from_config(&config, "default");
-
-        let items = vec!["aegis/main.rs", "secret/passwords.txt", "bobbin/lib.rs"];
-        let filtered = filter.filter_vec(items, |item| item.split('/').next().unwrap());
-        assert_eq!(filtered, vec!["aegis/main.rs", "bobbin/lib.rs"]);
-    }
-
-    #[test]
-    fn test_repo_from_path() {
-        assert_eq!(
-            RepoFilter::repo_from_path("/var/lib/bobbin/repos/aegis/src/main.rs"),
-            "aegis"
-        );
-        assert_eq!(
-            RepoFilter::repo_from_path("/var/lib/bobbin/repos/homelab-mcp/tools.go"),
-            "homelab-mcp"
-        );
-        assert_eq!(RepoFilter::repo_from_path("bobbin/src/lib.rs"), "bobbin");
-        // Relative paths starting with "repos/"
-        assert_eq!(
-            RepoFilter::repo_from_path("repos/reckoning/packages/client/src/main.ts"),
-            "reckoning"
-        );
-        assert_eq!(RepoFilter::repo_from_path("repos/cv/resume.md"), "cv");
-        // Bead chunks map to their rig (GH#13/bo-y0z access fix).
-        assert_eq!(
-            RepoFilter::repo_from_path("beads:pixelsrc:bo-x"),
-            "pixelsrc"
-        );
-        assert_eq!(RepoFilter::repo_from_path("beads:aegis:aegis-h8x"), "aegis");
-        assert_eq!(RepoFilter::repo_from_path("beads:hq:hq-9f2"), "hq");
-    }
-
-    #[test]
-    fn test_bead_access_scoped_to_rig() {
-        // A role that denies the `pixelsrc` repo must also be denied pixelsrc beads.
-        let config = make_config(true, vec![role("aegis", &[], &["pixelsrc"])]);
-        let filter = RepoFilter::from_config(&config, "aegis");
-        // Code from pixelsrc denied (baseline).
-        assert!(!filter.is_path_allowed("/var/lib/bobbin/repos/pixelsrc/src/x.rs"));
-        // Bead from the pixelsrc rig must ALSO be denied (this was the security gap).
-        assert!(!filter.is_path_allowed("beads:pixelsrc:bo-x"));
-        // Beads from an allowed rig still pass.
-        assert!(filter.is_path_allowed("beads:aegis:aegis-h8x"));
-    }
-
-    #[test]
-    fn test_bead_hq_human_only_deny() {
-        // hq beads (security/escalation) gated to humans via an agent-role deny.
-        let config = make_config(
-            true,
-            vec![role("human", &["*"], &[]), role("default", &[], &["hq"])],
-        );
-        let agent = RepoFilter::from_config(&config, "default");
-        assert!(!agent.is_path_allowed("beads:hq:hq-secret"));
-        let human = RepoFilter::from_config(&config, "human");
-        assert!(human.is_path_allowed("beads:hq:hq-secret"));
-    }
-
-    #[test]
-    fn test_resolve_role_explicit() {
-        assert_eq!(RepoFilter::resolve_role(Some("human")), "human");
-    }
-
-    #[test]
-    fn test_resolve_role_default() {
-        // Clear env vars to test default
-        std::env::remove_var("BOBBIN_ROLE");
-        std::env::remove_var("GT_ROLE");
-        std::env::remove_var("BD_ACTOR");
-        assert_eq!(RepoFilter::resolve_role(None), "default");
-    }
-
-    #[test]
-    fn test_config_toml_roundtrip() {
-        let config = AccessConfig {
-            default_allow: true,
-            roles: vec![
-                RoleConfig {
-                    name: "human".to_string(),
-                    allow: vec!["*".to_string()],
-                    deny: vec![],
-                    deny_paths: vec![],
-                },
-                RoleConfig {
-                    name: "default".to_string(),
-                    allow: vec![],
-                    deny: vec!["cv".to_string(), "resume".to_string()],
-                    deny_paths: vec![],
-                },
-            ],
-        };
-        let serialized = toml::to_string_pretty(&config).unwrap();
-        let deserialized: AccessConfig = toml::from_str(&serialized).unwrap();
-        assert_eq!(deserialized.default_allow, true);
-        assert_eq!(deserialized.roles.len(), 2);
-        assert_eq!(deserialized.roles[0].name, "human");
-        assert_eq!(deserialized.roles[1].deny, vec!["cv", "resume"]);
-    }
-
-    #[test]
-    fn test_backward_compat_no_access_section() {
-        // Config TOML without [access] section should deserialize with defaults
-        let toml_str = r#"
-[embedding]
-model = "all-MiniLM-L6-v2"
-"#;
-        let config: crate::config::Config = toml::from_str(toml_str).unwrap();
-        assert!(config.access.default_allow);
-        assert!(config.access.roles.is_empty());
-        let filter = RepoFilter::from_config(&config.access, "anything");
-        assert!(filter.is_allowed("any-repo"));
-    }
-
-    #[test]
-    fn test_deny_paths_filters_files() {
-        let config = make_config(
-            true,
-            vec![role_with_paths(
-                "default",
-                &[],
-                &["cv"],
-                &["harnesses/*/CLAUDE.md"],
-            )],
-        );
-        let filter = RepoFilter::from_config(&config, "agent");
-
-        // Denied repos still denied
-        assert!(!filter.is_path_allowed("/var/lib/bobbin/repos/cv/resume.md"));
-
-        // Denied paths within allowed repos
-        assert!(!filter.is_path_allowed("/var/lib/bobbin/repos/aegis/harnesses/ian/CLAUDE.md"));
-
-        // Allowed paths in allowed repos
-        assert!(filter.is_path_allowed("/var/lib/bobbin/repos/aegis/src/main.rs"));
-    }
-
-    #[test]
-    fn test_deny_paths_no_patterns_allows_all() {
-        let config = make_config(true, vec![role("default", &[], &[])]);
-        let filter = RepoFilter::from_config(&config, "agent");
-
-        // Everything allowed when no deny_paths
-        assert!(filter.is_path_allowed("/var/lib/bobbin/repos/aegis/harnesses/ian/CLAUDE.md"));
-        assert!(filter.is_path_allowed("/var/lib/bobbin/repos/aegis/src/main.rs"));
-    }
-
-    #[test]
-    fn test_filter_vec_by_path() {
-        let config = make_config(
-            true,
-            vec![role_with_paths(
-                "default",
-                &[],
-                &[],
-                &["harnesses/*/CLAUDE.md"],
-            )],
-        );
-        let filter = RepoFilter::from_config(&config, "agent");
-
-        let items = vec![
-            "/var/lib/bobbin/repos/aegis/src/main.rs",
-            "/var/lib/bobbin/repos/aegis/harnesses/ian/CLAUDE.md",
-            "/var/lib/bobbin/repos/aegis/docs/design.md",
-        ];
-        let filtered = filter.filter_vec_by_path(items, |item| item);
-        assert_eq!(
-            filtered,
-            vec![
-                "/var/lib/bobbin/repos/aegis/src/main.rs",
-                "/var/lib/bobbin/repos/aegis/docs/design.md",
-            ]
-        );
-    }
-
-    #[test]
-    fn test_deny_paths_config_roundtrip() {
-        let toml_str = r#"
-default_allow = true
-
-[[roles]]
-name = "default"
-deny = ["cv"]
-deny_paths = ["harnesses/*/CLAUDE.md", "crew/*/CLAUDE.md"]
-"#;
-        let config: AccessConfig = toml::from_str(toml_str).unwrap();
-        assert_eq!(config.roles[0].deny_paths.len(), 2);
-        assert_eq!(config.roles[0].deny_paths[0], "harnesses/*/CLAUDE.md");
-
-        let filter = RepoFilter::from_config(&config, "agent");
-        assert!(!filter.is_path_allowed("/var/lib/bobbin/repos/aegis/harnesses/ian/CLAUDE.md"));
-        assert!(filter.is_path_allowed("/var/lib/bobbin/repos/aegis/src/main.rs"));
-    }
-}
+#[path = "access_tests.rs"]
+mod tests;

@@ -134,7 +134,9 @@ pub async fn run(args: SimilarArgs, output: OutputConfig) -> Result<()> {
     let embedder = Embedder::from_config(&config.embedding, &model_dir)
         .context("Failed to load embedding model")?;
 
-    let mut analyzer = SimilarityAnalyzer::new(embedder, vector_store);
+    let access_filter = RepoFilter::from_config(&config.access, &output.role);
+    let mut analyzer =
+        SimilarityAnalyzer::new(embedder, vector_store).with_access(access_filter.clone());
     let repo_filter = args.repo.as_deref();
 
     if args.scan {
@@ -162,15 +164,9 @@ pub async fn run(args: SimilarArgs, output: OutputConfig) -> Result<()> {
         }
 
         // Apply role-based access filtering to scan results
-        let access_filter = RepoFilter::from_config(&config.access, &output.role);
         let clusters: Vec<DuplicateCluster> = clusters
             .into_iter()
-            .map(|mut c| {
-                c.members.retain(|m| {
-                    access_filter.is_allowed(RepoFilter::repo_from_path(&m.chunk.file_path))
-                });
-                c
-            })
+            .filter_map(|c| c.visible_to(&access_filter))
             .filter(|c| c.members.len() >= 2)
             .collect();
 
@@ -187,13 +183,6 @@ pub async fn run(args: SimilarArgs, output: OutputConfig) -> Result<()> {
             .find_similar(&target, args.threshold, args.limit, repo_filter)
             .await
             .context("Similarity search failed")?;
-
-        // Apply role-based access filtering
-        let access_filter = RepoFilter::from_config(&config.access, &output.role);
-        let results: Vec<SimilarResult> = results
-            .into_iter()
-            .filter(|r| access_filter.is_allowed(RepoFilter::repo_from_path(&r.chunk.file_path)))
-            .collect();
 
         if output.json {
             print_similar_json(target_str, &results, args.threshold)?;

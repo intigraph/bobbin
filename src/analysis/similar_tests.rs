@@ -152,7 +152,7 @@ async fn test_find_similar_via_chunk_ref() {
 
     // Get stored embedding
     let stored_emb = store
-        .get_chunk_embedding(&target_chunk.id)
+        .get_chunk_embedding(&target_chunk.id, None)
         .await
         .unwrap()
         .unwrap();
@@ -302,7 +302,11 @@ async fn test_resolve_chunk_ref_finds_chunk() {
     assert_eq!(chunk.id, "c2");
     assert_eq!(chunk.name, Some("verify_token".to_string()));
 
-    let embedding = store.get_chunk_embedding(&chunk.id).await.unwrap().unwrap();
+    let embedding = store
+        .get_chunk_embedding(&chunk.id, None)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(embedding.len(), 384);
 }
 
@@ -376,7 +380,11 @@ async fn test_self_exclusion() {
         .unwrap();
 
     // Get the embedding for c1
-    let stored = store.get_chunk_embedding("c1").await.unwrap().unwrap();
+    let stored = store
+        .get_chunk_embedding("c1", None)
+        .await
+        .unwrap()
+        .unwrap();
 
     // Search should return both
     let results = store.search(&stored, 10, None).await.unwrap();

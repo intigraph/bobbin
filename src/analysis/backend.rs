@@ -35,6 +35,7 @@ use async_trait::async_trait;
 
 use super::impact::{ImpactAnalyzer, ImpactConfig, ImpactResult};
 use super::refs::{FileSymbols, RefAnalyzer, SymbolRefs};
+use crate::access::RepoFilter;
 use crate::index::Embedder;
 use crate::storage::{MetadataStore, VectorStore};
 
@@ -108,6 +109,7 @@ pub trait StructuralBackend: Send {
 pub struct IndexBackend<'a> {
     vector_store: &'a mut VectorStore,
     impact_deps: Option<ImpactDeps<'a>>,
+    access: RepoFilter,
 }
 
 /// The extra stores `impact` needs beyond the vector store. Mutable borrows
@@ -124,6 +126,7 @@ impl<'a> IndexBackend<'a> {
         Self {
             vector_store,
             impact_deps: None,
+            access: RepoFilter::allow_all(),
         }
     }
 
@@ -139,7 +142,15 @@ impl<'a> IndexBackend<'a> {
                 metadata_store,
                 embedder,
             }),
+            access: RepoFilter::allow_all(),
         }
+    }
+
+    /// Answer every op only from rows this filter allows. Without it a backend
+    /// answers from the whole index.
+    pub fn with_access(mut self, access: RepoFilter) -> Self {
+        self.access = access;
+        self
     }
 }
 
@@ -164,12 +175,14 @@ impl<'a> StructuralBackend for IndexBackend<'a> {
         repo: Option<&str>,
     ) -> Result<SymbolRefs> {
         RefAnalyzer::new(self.vector_store)
+            .with_access(self.access.clone())
             .find_refs(symbol_name, symbol_type, limit, repo)
             .await
     }
 
     async fn list_symbols(&mut self, file_path: &str, repo: Option<&str>) -> Result<FileSymbols> {
         RefAnalyzer::new(self.vector_store)
+            .with_access(self.access.clone())
             .list_symbols(file_path, repo)
             .await
     }
@@ -193,6 +206,7 @@ impl<'a> StructuralBackend for IndexBackend<'a> {
             )
         };
         ImpactAnalyzer::new(deps.metadata_store, self.vector_store, deps.embedder)
+            .with_access(self.access.clone())
             .analyze(target, config, depth, repo)
             .await
     }
