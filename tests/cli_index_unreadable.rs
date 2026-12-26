@@ -91,7 +91,7 @@ fn actual_read_error_is_still_skipped_and_counted() {
     project.git_commit("initial");
     project.bobbin_init();
     let path = project.path().join("unreadable.rs");
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0)).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
     let json = index_json(&project, true);
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
     assert_eq!(json["errors"], 1, "{json}");
