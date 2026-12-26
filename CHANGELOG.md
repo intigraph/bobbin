@@ -21,6 +21,14 @@ until release-please cuts the section.
 
 [#62]: https://github.com/scbrown/bobbin/issues/62
 
+## [0.39.2](https://github.com/intigraph/bobbin/compare/v0.39.1...v0.39.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **access:** match role rules against the stored repository ([#287](https://github.com/intigraph/bobbin/issues/287)) ([5b96bef](https://github.com/intigraph/bobbin/commit/5b96befbde4ee4e3c62936807d91ca657870b43c))
+* **search:** share HTTP and MCP query limits and avoid full index stats scans ([#288](https://github.com/intigraph/bobbin/issues/288)) ([13958df](https://github.com/intigraph/bobbin/commit/13958df81954297e4148d0e796b089b95a3a69bb))
+
 ## [0.39.1](https://github.com/intigraph/bobbin/compare/v0.39.0...v0.39.1) (2026-12-24)
 
 
