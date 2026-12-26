@@ -468,11 +468,11 @@ impl BobbinMcpServer {
             .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
-        let stats = vector_store
-            .get_stats(None)
+        if !vector_store
+            .has_chunks()
             .await
-            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
-        if stats.total_chunks == 0 {
+            .map_err(|e| McpError::internal_error(e.to_string(), None))?
+        {
             return Ok(CallToolResult::success(vec![Content::text(
                 "No indexed content. Run `bobbin index` first.",
             )]));
@@ -625,11 +625,11 @@ impl BobbinMcpServer {
             .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
-        let stats = vector_store
-            .get_stats(None)
+        if !vector_store
+            .has_chunks()
             .await
-            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
-        if stats.total_chunks == 0 {
+            .map_err(|e| McpError::internal_error(e.to_string(), None))?
+        {
             return Ok(CallToolResult::success(vec![Content::text(
                 "No indexed content. Run `bobbin index` first.",
             )]));
@@ -763,11 +763,11 @@ impl BobbinMcpServer {
             .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
-        let stats = vector_store
-            .get_stats(None)
+        if !vector_store
+            .has_chunks()
             .await
-            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
-        if stats.total_chunks == 0 {
+            .map_err(|e| McpError::internal_error(e.to_string(), None))?
+        {
             return Ok(CallToolResult::success(vec![Content::text(
                 "No indexed content. Run `bobbin index` first.",
             )]));
@@ -1613,11 +1613,11 @@ impl BobbinMcpServer {
             .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
-        let stats = vector_store
-            .get_stats(None)
+        if !vector_store
+            .has_chunks()
             .await
-            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
-        if stats.total_chunks == 0 {
+            .map_err(|e| McpError::internal_error(e.to_string(), None))?
+        {
             return Ok(CallToolResult::success(vec![Content::text(
                 "No indexed content. Run `bobbin index` first.",
             )]));
@@ -1791,11 +1791,11 @@ impl BobbinMcpServer {
             .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
-        let stats = vector_store
-            .get_stats(None)
+        if !vector_store
+            .has_chunks()
             .await
-            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
-        if stats.total_chunks == 0 {
+            .map_err(|e| McpError::internal_error(e.to_string(), None))?
+        {
             return Ok(CallToolResult::success(vec![Content::text(
                 "No indexed content. Run `bobbin index` first.",
             )]));
