@@ -79,6 +79,12 @@ pub async fn run(args: ServeArgs, output: OutputConfig) -> Result<()> {
         .canonicalize()
         .map_err(|e| anyhow::anyhow!("Invalid path: {}", e))?;
 
+    let config_path = crate::config::Config::config_path(&repo_root);
+    if remote.is_none() && config_path.exists() {
+        let config = crate::config::Config::load(&config_path)?;
+        crate::operational_metrics::queries::configure(&config.server)?;
+    }
+
     match (args.http, args.mcp, args.mcp_http) {
         // HTTP API + MCP stdio: run both concurrently
         (true, true, false) => {

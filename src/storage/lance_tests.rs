@@ -220,6 +220,7 @@ async fn test_insert_and_count() {
 
     let mut store = VectorStore::open(&path).await.unwrap();
 
+    assert!(!store.has_chunks().await.unwrap());
     let chunks = vec![
         sample_chunk("chunk1", "main"),
         sample_chunk("chunk2", "helper"),
@@ -239,6 +240,7 @@ async fn test_insert_and_count() {
         .unwrap();
 
     assert_eq!(store.count().await.unwrap(), 2);
+    assert!(store.has_chunks().await.unwrap());
 }
 
 #[tokio::test]

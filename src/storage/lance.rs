@@ -1628,6 +1628,15 @@ impl VectorStore {
         Ok(())
     }
 
+    /// Preserve opportunistic maintenance on fragmented indexes without
+    /// materializing every file path and language for an emptiness check.
+    pub(crate) async fn has_chunks(&self) -> Result<bool> {
+        if self.table.is_some() {
+            self.compact_if_stale().await;
+        }
+        Ok(self.count().await? != 0)
+    }
+
     /// Get total chunk count
     pub async fn count(&self) -> Result<u64> {
         let table = match &self.table {
@@ -2290,7 +2299,7 @@ impl VectorStore {
         };
 
         // Compact before scanning — fragmented tables return incomplete scan
-        // results in LanceDB 0.17. Throttled + lock-gated: get_stats is on
+        // results in LanceDB 0.17. Throttled + lock-gated: this check is on
         // every request path, and an unconditional compact here was the
         // runaway-contention trigger.
         self.compact_if_stale().await;

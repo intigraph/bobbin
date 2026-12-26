@@ -1,5 +1,7 @@
 //! In-process counters for server operations that need Prometheus visibility.
 
+pub(crate) mod queries;
+
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static FTS_REBUILD_TOTAL: AtomicU64 = AtomicU64::new(0);
@@ -107,6 +109,7 @@ pub(crate) fn render_fts_metrics() -> String {
         "bobbin_mcp_session_header_requests_total {}\n",
         MCP_SESSION_HEADER_TOTAL.load(Ordering::Relaxed)
     ));
+    out.push_str(&queries::shared().render());
     out
 }
 
