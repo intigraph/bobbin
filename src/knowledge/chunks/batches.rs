@@ -183,6 +183,9 @@ pub fn project(
         return Err("input metadata budget exceeded before serialization".into());
     }
     let ids: HashSet<_> = chunks.iter().map(|c| c.id.as_str()).collect();
+    if ids.len() != chunks.len() {
+        return Err("duplicate chunk ID in document batch".into());
+    }
     for edge in &edges {
         if edge.file_path != document
             || !ids.contains(edge.source_chunk.as_str())
@@ -219,7 +222,7 @@ pub fn project(
     })
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Receipt {
     pub contract: String,
     pub scope: Scope,
@@ -233,12 +236,23 @@ pub struct Receipt {
     pub writer_released: bool,
 }
 
+impl Receipt {
+    fn committed(&self) -> bool {
+        self.contract == TRANSFER_CONTRACT && self.ownership_moved && self.writer_released
+    }
+
+    fn digest(&self) -> String {
+        hash(&serde_json::to_vec(self).expect("serializable receipt"))
+    }
+}
+
 /// Durable callers persist this state only AFTER an exact committed receipt.
 /// A timeout, a cancelled response, or a legacy promote reply cannot advance it.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Checkpoint {
     pub scope: Option<Scope>,
     pub next_sequence: u64,
+    pub last_receipt: Option<Receipt>,
     pub last_receipt_hash: Option<String>,
 }
 
@@ -250,16 +264,15 @@ impl Checkpoint {
         match (
             self.next_sequence,
             &self.scope,
+            &self.last_receipt,
             self.last_receipt_hash.as_deref(),
         ) {
-            (0, None, None) => {}
-            (1.., Some(_), Some(hash))
-                if hash.strip_prefix("sha256:").is_some_and(|hex| {
-                    hex.len() == 64
-                        && hex
-                            .bytes()
-                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-                }) => {}
+            (0, None, None, None) => {}
+            (next, Some(scope), Some(last), Some(digest))
+                if last.committed()
+                    && &last.scope == scope
+                    && last.sequence.checked_add(1) == Some(next)
+                    && last.digest() == digest => {}
             _ => return Err("inconsistent checkpoint".into()),
         }
         if batch.sequence != self.next_sequence
@@ -272,15 +285,13 @@ impl Checkpoint {
 
     pub fn accept(&mut self, batch: &Batch, receipt: &Receipt) -> Result<(), String> {
         self.admit(batch, false)?;
-        if receipt.contract != TRANSFER_CONTRACT
+        if !receipt.committed()
             || receipt.scope != batch.scope
             || receipt.document != batch.document
             || receipt.sequence != batch.sequence
             || receipt.snapshot != batch.snapshot
             || receipt.content_hash != batch.content_hash
             || receipt.delete != batch.delete
-            || !receipt.ownership_moved
-            || !receipt.writer_released
         {
             return Err(
                 "exact bounded ownership-transfer receipt missing; preserve checkpoint".into(),
@@ -291,7 +302,8 @@ impl Checkpoint {
             .checked_add(1)
             .ok_or("sequence overflow")?;
         self.scope = Some(batch.scope.clone());
-        self.last_receipt_hash = Some(hash(&serde_json::to_vec(receipt).unwrap()));
+        self.last_receipt_hash = Some(receipt.digest());
+        self.last_receipt = Some(receipt.clone());
         Ok(())
     }
 }

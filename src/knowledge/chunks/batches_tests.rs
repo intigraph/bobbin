@@ -207,27 +207,32 @@ fn deletion_is_explicit_and_bound_to_its_exact_receipt() {
 fn inconsistent_restored_checkpoint_cannot_advance() {
     let mut b = batch();
     let mut committed = Checkpoint::default();
-    committed.accept(&b, &receipt(&b)).unwrap();
-    for sequence in [0, 1] {
+    let saved = receipt(&b);
+    committed.accept(&b, &saved).unwrap();
+    for sequence in [0, 1, 2] {
         b.sequence = sequence;
         for scope in [None, Some(b.scope.clone())] {
             for digest in [
                 None,
                 Some("sha256:bad".into()),
+                Some(hash(b"other receipt")),
                 committed.last_receipt_hash.clone(),
             ] {
-                let data = serde_json::json!({
-                    "scope": scope, "next_sequence": sequence, "last_receipt_hash": digest
-                });
-                let mut state: Checkpoint = serde_json::from_value(data).unwrap();
-                if state == Checkpoint::default() || state == committed {
-                    state.admit(&b, false).unwrap();
-                    continue;
+                for last in [None, Some(&saved)] {
+                    let data = serde_json::json!({
+                        "scope": scope, "next_sequence": sequence,
+                        "last_receipt_hash": digest, "last_receipt": last
+                    });
+                    let mut state: Checkpoint = serde_json::from_value(data).unwrap();
+                    if state == Checkpoint::default() || state == committed {
+                        state.admit(&b, false).unwrap();
+                        continue;
+                    }
+                    let before = state.clone();
+                    assert!(state.admit(&b, false).is_err(), "{before:?}");
+                    assert!(state.accept(&b, &receipt(&b)).is_err());
+                    assert_eq!(state, before);
                 }
-                let before = state.clone();
-                assert!(state.admit(&b, false).is_err(), "{before:?}");
-                assert!(state.accept(&b, &receipt(&b)).is_err());
-                assert_eq!(state, before);
             }
         }
     }
@@ -266,4 +271,59 @@ fn repeated_endpoints_stop_at_the_writer_budget() {
     )
     .unwrap_err()
     .contains("byte/triple"));
+}
+
+#[test]
+fn restored_checkpoint_requires_the_previous_receipts_scope() {
+    let mut b = batch();
+    let mut state = Checkpoint::default();
+    state.accept(&b, &receipt(&b)).unwrap();
+    b.sequence = 1;
+    b.scope.repo = "other".into();
+    state.scope = Some(b.scope.clone());
+    let before = state.clone();
+    assert!(state.admit(&b, false).is_err());
+    assert!(state.accept(&b, &receipt(&b)).is_err());
+    assert_eq!(state, before);
+}
+
+#[test]
+fn resumes_across_multiple_committed_documents() {
+    let mut state = Checkpoint::default();
+    for sequence in 0..3 {
+        let path = format!("{sequence}.md");
+        let b = project(&scope(), &path, sequence, vec![], vec![], limits(), true).unwrap();
+        state = serde_json::from_slice(&serde_json::to_vec(&state).unwrap()).unwrap();
+        state.admit(&b, false).unwrap();
+        state.accept(&b, &receipt(&b)).unwrap();
+        assert_eq!(state.next_sequence, sequence + 1);
+    }
+}
+
+#[test]
+fn duplicate_chunk_ids_make_next_chunk_ambiguous() {
+    let second = Chunk {
+        start_line: 5,
+        end_line: 8,
+        name: Some("Usage".into()),
+        ..chunk()
+    };
+    let edge = ChunkEdge {
+        source_chunk: "c".into(),
+        target_chunk: "c".into(),
+        source_name: String::new(),
+        target_name: String::new(),
+        edge_type: ChunkEdgeType::NextChunk,
+        file_path: "README.md".into(),
+    };
+    let result = project(
+        &scope(),
+        "README.md",
+        0,
+        vec![chunk(), second],
+        vec![edge],
+        limits(),
+        false,
+    );
+    assert!(result.unwrap_err().contains("duplicate chunk ID"));
 }
