@@ -202,3 +202,68 @@ fn deletion_is_explicit_and_bound_to_its_exact_receipt() {
     assert_eq!(b.triples, 0);
     Checkpoint::default().accept(&b, &receipt(&b)).unwrap();
 }
+
+#[test]
+fn inconsistent_restored_checkpoint_cannot_advance() {
+    let mut b = batch();
+    let mut committed = Checkpoint::default();
+    committed.accept(&b, &receipt(&b)).unwrap();
+    for sequence in [0, 1] {
+        b.sequence = sequence;
+        for scope in [None, Some(b.scope.clone())] {
+            for digest in [
+                None,
+                Some("sha256:bad".into()),
+                committed.last_receipt_hash.clone(),
+            ] {
+                let data = serde_json::json!({
+                    "scope": scope, "next_sequence": sequence, "last_receipt_hash": digest
+                });
+                let mut state: Checkpoint = serde_json::from_value(data).unwrap();
+                if state == Checkpoint::default() || state == committed {
+                    state.admit(&b, false).unwrap();
+                    continue;
+                }
+                let before = state.clone();
+                assert!(state.admit(&b, false).is_err(), "{before:?}");
+                assert!(state.accept(&b, &receipt(&b)).is_err());
+                assert_eq!(state, before);
+            }
+        }
+    }
+}
+
+#[test]
+fn repeated_endpoints_stop_at_the_writer_budget() {
+    let mut c = chunk();
+    c.name = Some("x".repeat(1024));
+    c.chunk_type = ChunkType::Function;
+    let chunks = [c];
+    let edge = ChunkEdge {
+        source_chunk: "c".into(),
+        target_chunk: "c".into(),
+        source_name: String::new(),
+        target_name: String::new(),
+        edge_type: ChunkEdgeType::NextChunk,
+        file_path: "README.md".into(),
+    };
+    let edges = vec![edge; 40];
+    let expected = super::super::serialize::generate_chunk_turtle(&chunks, &edges[..1], "fixture");
+    let mut output = BoundedTurtle::new(expected.len());
+    assert!(
+        super::super::serialize::write_chunk_turtle(&mut output, &chunks, &edges, "fixture")
+            .is_err()
+    );
+    assert_eq!(output.text, expected);
+    assert!(project(
+        &scope(),
+        "README.md",
+        0,
+        chunks.to_vec(),
+        edges,
+        limits(),
+        false
+    )
+    .unwrap_err()
+    .contains("byte/triple"));
+}

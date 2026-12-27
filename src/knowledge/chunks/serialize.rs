@@ -6,9 +6,19 @@ use crate::types::{Chunk, ChunkEdge, ChunkEdgeType, ChunkType};
 
 pub(crate) fn generate_chunk_turtle(chunks: &[Chunk], edges: &[ChunkEdge], repo: &str) -> String {
     let mut turtle = String::with_capacity(chunks.len() * 256);
-    turtle.push_str(&format!("@prefix bobbin: <{ONTOLOGY_NS}> .\n"));
-    turtle.push_str("@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n");
-    turtle.push_str("@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\n");
+    write_chunk_turtle(&mut turtle, chunks, edges, repo).expect("writing to a String cannot fail");
+    turtle
+}
+
+pub(super) fn write_chunk_turtle(
+    turtle: &mut impl std::fmt::Write,
+    chunks: &[Chunk],
+    edges: &[ChunkEdge],
+    repo: &str,
+) -> std::fmt::Result {
+    writeln!(turtle, "@prefix bobbin: <{ONTOLOGY_NS}> .")?;
+    turtle.write_str("@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n")?;
+    turtle.write_str("@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\n")?;
 
     // Map bobbin's volatile chunk ids to durable IRIs for edge emission.
     let mut iri_of: std::collections::HashMap<&str, String> = std::collections::HashMap::new();
@@ -38,21 +48,22 @@ pub(crate) fn generate_chunk_turtle(chunks: &[Chunk], edges: &[ChunkEdge], repo:
         }
         let module = file_entity_iri(repo, chunk);
         if matches!(chunk.language.as_str(), "markdown" | "pdf") {
-            turtle.push_str(&format!("<{module}> a bobbin:Document ;\n"));
-            turtle.push_str(&format!(
+            writeln!(turtle, "<{module}> a bobbin:Document ;")?;
+            write!(
+                turtle,
                 "    rdfs:label \"{}\" ;\n    bobbin:filePath \"{}\" .\n\n",
                 escape_literal(&chunk.file_path),
                 escape_literal(&chunk.file_path)
-            ));
+            )?;
         } else {
-            turtle.push_str(&format!("<{module}> a bobbin:CodeModule ;\n"));
-            turtle.push_str(&format!(
+            writeln!(turtle, "<{module}> a bobbin:CodeModule ;")?;
+            write!(turtle,
                 "    rdfs:label \"{}\" ;\n    bobbin:filePath \"{}\" ;\n    bobbin:repo \"{}\" ;\n    bobbin:language \"{}\" .\n\n",
                 escape_literal(&chunk.file_path),
                 escape_literal(&chunk.file_path),
                 escape_literal(repo),
                 escape_literal(&chunk.language)
-            ));
+            )?;
         }
     }
 
@@ -101,13 +112,14 @@ pub(crate) fn generate_chunk_turtle(chunks: &[Chunk], edges: &[ChunkEdge], repo:
             _ => chunk_iri(repo, &chunk.file_path, chunk.start_line),
         };
         if governed_type.is_some() && !claimed_iris.insert(iri.clone()) {
-            turtle.push_str(&format!(
+            write!(
+                turtle,
                 "# bobbin: <{iri}> was already claimed by an earlier chunk in this file \
                  (bobbin has no scope chain, so same-named symbols in one file collide). \
                  Demoting {}:{} to the chunk lane so no maxCount-1 property is asserted \
                  twice. See aegis-6noan.\n",
                 chunk.file_path, chunk.start_line
-            ));
+            )?;
             governed_type = None;
             iri = chunk_iri(repo, &chunk.file_path, chunk.start_line);
         }
@@ -125,43 +137,45 @@ pub(crate) fn generate_chunk_turtle(chunks: &[Chunk], edges: &[ChunkEdge], repo:
         }
 
         match governed_type {
-            Some(kind) => turtle.push_str(&format!("<{iri}> a bobbin:Chunk, bobbin:{kind} ;\n")),
-            None => turtle.push_str(&format!("<{iri}> a bobbin:Chunk ;\n")),
+            Some(kind) => writeln!(turtle, "<{iri}> a bobbin:Chunk, bobbin:{kind} ;")?,
+            None => writeln!(turtle, "<{iri}> a bobbin:Chunk ;")?,
         }
-        turtle.push_str(&format!("    bobbin:inDocument <{module}> ;\n"));
-        turtle.push_str(&format!(
-            "    bobbin:chunkOrder \"{order_in_file}\"^^xsd:integer ;\n"
-        ));
-        turtle.push_str(&format!(
-            "    bobbin:filePath \"{}\" ;\n",
+        writeln!(turtle, "    bobbin:inDocument <{module}> ;")?;
+        writeln!(
+            turtle,
+            "    bobbin:chunkOrder \"{order_in_file}\"^^xsd:integer ;"
+        )?;
+        writeln!(
+            turtle,
+            "    bobbin:filePath \"{}\" ;",
             escape_literal(&chunk.file_path)
-        ));
+        )?;
         for name in crate::knowledge::mentions::chunk_mention_names(chunk, &edge_mentions) {
-            turtle.push_str(&format!(
-                "    bobbin:mentions \"{}\" ;\n",
-                escape_literal(name)
-            ));
+            writeln!(turtle, "    bobbin:mentions \"{}\" ;", escape_literal(name))?;
         }
         if let (Some("CodeSymbol"), Some(name)) = (governed_type, chunk.name.as_deref()) {
-            turtle.push_str(&format!(
-                "    bobbin:name \"{}\" ;\n    bobbin:definedIn <{module}> ;\n",
+            writeln!(
+                turtle,
+                "    bobbin:name \"{}\" ;\n    bobbin:definedIn <{module}> ;",
                 escape_literal(name)
-            ));
+            )?;
             if let Some(kind) = governed_symbol_kind(chunk.chunk_type) {
-                turtle.push_str(&format!("    bobbin:symbolKind \"{kind}\" ;\n"));
+                writeln!(turtle, "    bobbin:symbolKind \"{kind}\" ;")?;
             }
         }
         if let (Some("Section"), Some(heading)) = (governed_type, chunk.name.as_deref()) {
             let depth = section_heading_depth(&chunk.content, heading);
-            turtle.push_str(&format!(
-                "    bobbin:heading \"{}\" ;\n    bobbin:headingDepth \"{depth}\"^^xsd:integer ;\n",
+            writeln!(
+                turtle,
+                "    bobbin:heading \"{}\" ;\n    bobbin:headingDepth \"{depth}\"^^xsd:integer ;",
                 escape_literal(heading)
-            ));
+            )?;
         }
-        turtle.push_str(&format!(
+        write!(
+            turtle,
             "    rdfs:label \"{}\" .\n\n",
             escape_literal(&label)
-        ));
+        )?;
 
         iri_of.insert(chunk.id.as_str(), iri);
         order_in_file += 1;
@@ -177,10 +191,10 @@ pub(crate) fn generate_chunk_turtle(chunks: &[Chunk], edges: &[ChunkEdge], repo:
         ) else {
             continue;
         };
-        turtle.push_str(&format!("<{src}> bobbin:nextChunk <{tgt}> .\n"));
+        writeln!(turtle, "<{src}> bobbin:nextChunk <{tgt}> .")?;
     }
 
-    turtle
+    Ok(())
 }
 
 /// The file entity a chunk belongs to: documents live on the live lane's

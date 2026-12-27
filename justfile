@@ -224,6 +224,7 @@ prime action="test":
 
 # Pure native document projection and receipt tests; no full index/model/store.
 test-snapshot-batches:
+    python3 scripts/test_snapshot_batch_lab.py
     cargo test --manifest-path tools/snapshot-batch-lab/Cargo.toml
 
 # Build the streaming planner. This does not enable a publishing path.

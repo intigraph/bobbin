@@ -70,7 +70,7 @@ class Lab:
     def __init__(self, port, token):
         self.base = f'http://127.0.0.1:{port}'
         self.token = token
-        self.opener = urllib.request.build_opener(NoRedirect)
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
         self.calls = []
 
     def request(self, route, data=None, raw=False, form=False):

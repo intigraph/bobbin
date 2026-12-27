@@ -82,6 +82,30 @@ fn triple_count(turtle: &str) -> usize {
         .sum()
 }
 
+struct BoundedTurtle {
+    text: String,
+    limit: usize,
+}
+
+impl BoundedTurtle {
+    fn new(limit: usize) -> Self {
+        Self {
+            text: String::with_capacity(limit),
+            limit,
+        }
+    }
+}
+
+impl std::fmt::Write for BoundedTurtle {
+    fn write_str(&mut self, part: &str) -> std::fmt::Result {
+        if part.len() > self.limit - self.text.len() {
+            return Err(std::fmt::Error);
+        }
+        self.text.push_str(part);
+        Ok(())
+    }
+}
+
 /// Project ONLY the supplied document. Callers must load one document at a
 /// time. A repository-wide Vec is not a bounded source implementation.
 pub fn project(
@@ -169,14 +193,18 @@ pub fn project(
         }
     }
     edges.sort_by_cached_key(|e| serde_json::to_string(e).expect("serializable edge"));
+    const OVER_BUDGET: &str = "serialized byte/triple budget exceeded; no batch admitted";
     let turtle = if delete {
         String::new()
     } else {
-        super::serialize::generate_chunk_turtle(&chunks, &edges, &scope.repo)
+        let mut output = BoundedTurtle::new(limits.bytes);
+        super::serialize::write_chunk_turtle(&mut output, &chunks, &edges, &scope.repo)
+            .map_err(|_| OVER_BUDGET)?;
+        output.text
     };
     let triples = triple_count(&turtle);
-    if turtle.len() > limits.bytes || triples > limits.triples {
-        return Err("serialized byte/triple budget exceeded; no batch admitted".into());
+    if triples > limits.triples {
+        return Err(OVER_BUDGET.into());
     }
     let identity = serde_json::to_vec(&(&scope.repo, &scope.graph, document)).unwrap();
     Ok(Batch {
@@ -218,6 +246,21 @@ impl Checkpoint {
     pub fn admit(&self, batch: &Batch, stopped: bool) -> Result<(), String> {
         if stopped {
             return Err("stop observed before next batch".into());
+        }
+        match (
+            self.next_sequence,
+            &self.scope,
+            self.last_receipt_hash.as_deref(),
+        ) {
+            (0, None, None) => {}
+            (1.., Some(_), Some(hash))
+                if hash.strip_prefix("sha256:").is_some_and(|hex| {
+                    hex.len() == 64
+                        && hex
+                            .bytes()
+                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                }) => {}
+            _ => return Err("inconsistent checkpoint".into()),
         }
         if batch.sequence != self.next_sequence
             || self.scope.as_ref().is_some_and(|s| s != &batch.scope)
