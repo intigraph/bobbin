@@ -377,6 +377,22 @@ async fn test_delete_by_file() {
         0,
         "right-repo delete removed it"
     );
+    assert!(store.table.is_some());
+    assert!(!store.has_chunks().await.unwrap());
+
+    store
+        .insert(
+            &chunks[1..],
+            &embeddings[1..],
+            &no_contexts(1),
+            "default",
+            "abc123",
+            "1234567890",
+        )
+        .await
+        .unwrap();
+    assert_eq!(store.count().await.unwrap(), 1);
+    assert!(store.has_chunks().await.unwrap());
 }
 
 #[tokio::test]
