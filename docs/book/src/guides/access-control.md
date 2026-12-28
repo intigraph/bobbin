@@ -18,7 +18,13 @@ Role rules cover these surfaces:
 
 - **CLI**: `search`, `grep`, `context`, `similar`, `impact`, `review`, and rows from other repositories in `related`.
 - **Hooks**: the code added to a prompt (`hook inject-context`), and searches started by saved queries and reaction rules.
-- **HTTP**: `/search`, `/grep`, `/context`, `/similar`, `/refs`, `/symbols`, `/impact`, `/review`, `/related`, `/deps`, `/hotspots`, `/history`, `/repos`, and `/repos/{name}/files`.
+- **HTTP**: `/chunk/{id}`, `/read`, `/search`, `/grep`, `/context`, `/similar`, `/refs`, `/symbols`, `/impact`, `/review`, `/related`, `/deps`, `/hotspots`, `/history`, `/repos`, and `/repos/{name}/files`.
+
+- **MCP** filters local `read_chunk` with the server role and sends that role to remote `/read`. Remote enforcement requires a server with this change.
+
+Restricted file reads require `repo` and a repository-relative `file` in a checkout below the configured repository prefix (normally `repos/`). Workspace paths, single-root fallbacks and symlink aliases are refused. Path-only clients, including remote error-hook reads, will omit this content under restricted roles.
+
+Roles are caller-supplied filters. They do not authenticate callers.
 
 ### Where role rules do not apply
 
@@ -32,8 +38,8 @@ The surfaces below return results **without a role check**. Do not rely on role 
 - **Tool-result hook** (`hook post-tool-use`): semantic matches, co-changing files, symbol references, and the functions those symbols call.
 - **Error hook** (`hook post-tool-use-failure`): code from files named in the error, code from their co-changing files, and the semantic search used when no file matches. With a remote server, only that last search is sent with your role.
 - **Compaction hook** (`hook session-context`): symbols and co-changing files for recently changed files.
-- **HTTP**: `/chunk/{id}`, `/read`, `/beads`, `/archive/*`, and `/injections/{id}`, which returns the stored text of an earlier injection.
-- **MCP tools**: all of them, except for rows from other repositories in `related`.
+- **HTTP**: `/beads`, `/archive/*`, and `/injections/{id}`, which returns the stored text of an earlier injection.
+- **MCP tools**: all except `read_chunk` and rows from other repositories in `related`.
 
 For contributors: `ContextConfig.access` defaults to a filter that allows everything. Code that builds a context without setting this field gets unfiltered results and no warning.
 
@@ -107,8 +113,8 @@ Roles match hierarchically — most specific wins:
 1. **Exact match**: `aegis/crew/ian` matches role named `aegis/crew/ian`
 2. **Wildcard match**: `aegis/crew/ian` matches `aegis/crew/*` (prefix `/*`)
 3. **Less specific wildcard**: `aegis/polecats/alpha` matches `aegis/*`
-4. **Default fallback**: if no pattern matches, uses role named `default`
-5. **No config**: if no `[access]` section exists, everything is visible
+4. **Unknown role** denies all repositories when roles are configured. The `default` role applies when selected explicitly or when no role was supplied by flags or environment.
+5. **No roles** follows `default_allow`, which is true when the access section is absent. An invalid path pattern denies the entire matched role.
 
 ## Deny Precedence
 

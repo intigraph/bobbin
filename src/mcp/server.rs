@@ -39,6 +39,7 @@ use crate::types::{ChunkType, MatchType, SearchResult};
 /// MCP Server for Bobbin code search
 #[derive(Clone)]
 pub struct BobbinMcpServer {
+    role: String,
     repo_root: PathBuf,
     /// A configured remote bobbin server, resolved exactly as the CLI
     /// resolves it. When `Some`, every tool with a server endpoint answers
@@ -85,7 +86,7 @@ impl BobbinMcpServer {
         remote_url: Option<String>,
         role: String,
     ) -> Result<Self> {
-        let remote = remote_url.map(|url| Arc::new(RemoteBackend::new(url, role)));
+        let remote = remote_url.map(|url| Arc::new(RemoteBackend::new(url, role.clone())));
 
         if remote.is_none() {
             let config_path = Config::config_path(&repo_root);
@@ -100,6 +101,7 @@ impl BobbinMcpServer {
         }
 
         Ok(Self {
+            role,
             repo_root,
             remote,
             tool_router: Self::build_router(),
@@ -278,16 +280,14 @@ impl BobbinMcpServer {
         context: u32,
     ) -> Result<(String, u32, u32)> {
         let config_path = Config::config_path(&self.repo_root);
-        let config = if config_path.exists() {
-            Config::load(&config_path)?
-        } else {
-            Config::default()
-        };
-        let file_path = crate::read_path::resolve_read_path(
+        let config = Config::load(&config_path)?;
+        let access = crate::access::RepoFilter::from_config(&config.access, &self.role);
+        let file_path = crate::read_path::authorized_read_path(
             &self.repo_root,
             file,
             repo,
             config.server.repo_path_prefix.as_deref(),
+            &access,
         )?;
 
         let content = std::fs::read_to_string(&file_path)

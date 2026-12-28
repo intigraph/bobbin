@@ -356,19 +356,27 @@ pub(super) struct ChunkResponse {
     content: String,
 }
 
+#[derive(Deserialize)]
+pub(super) struct ChunkParams {
+    role: Option<String>,
+}
+
 pub(super) async fn get_chunk(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
+    Query(params): Query<ChunkParams>,
 ) -> Result<Json<ChunkResponse>, (StatusCode, Json<ErrorBody>)> {
     let store = open_vector_store(&state).await.map_err(internal_error)?;
 
-    let chunk = store
-        .get_chunk_by_id(&id)
+    let access = super::resolve_filter(&state, params.role.as_deref());
+    let chunks = store
+        .get_chunks_by_id_with_repo(&id, None)
         .await
         .map_err(|e| internal_error(e.into()))?;
 
-    match chunk {
-        Some(c) => Ok(Json(ChunkResponse {
+    // IDs may collide across repositories. Select only after checking ownership.
+    match access.filter_chunks(chunks).into_iter().next() {
+        Some((c, _)) => Ok(Json(ChunkResponse {
             id: c.id,
             file_path: c.file_path,
             chunk_type: c.chunk_type.to_string(),

@@ -43,7 +43,7 @@ fn test_default_role_deny() {
         true,
         vec![role("default", &[], &["private-notes", "diary", "journal"])],
     );
-    let filter = RepoFilter::from_config(&config, "unknown-agent");
+    let filter = RepoFilter::from_config(&config, "default");
     assert!(filter.is_allowed("platform"));
     assert!(filter.is_allowed("engine"));
     assert!(!filter.is_allowed("private-notes"));
@@ -135,11 +135,9 @@ fn test_default_allow_false_no_match() {
 }
 
 #[test]
-fn test_default_allow_true_no_match() {
-    let config = make_config(true, vec![role("human", &["*"], &[])]);
-    // Unknown role, no default role defined, default_allow=true
-    let filter = RepoFilter::from_config(&config, "random-agent");
-    assert!(filter.is_allowed("platform"));
+fn default_deny_without_roles_still_denies() {
+    let filter = RepoFilter::from_config(&make_config(false, vec![]), "default");
+    assert!(!filter.is_allowed("alpha"));
 }
 
 #[test]
@@ -341,7 +339,7 @@ fn test_deny_paths_filters_files() {
             &["harnesses/*/CLAUDE.md"],
         )],
     );
-    let filter = RepoFilter::from_config(&config, "agent");
+    let filter = RepoFilter::from_config(&config, "default");
 
     // Denied repos still denied
     assert!(!filter.is_path_allowed("/var/lib/engine/repos/diary/journal.md"));
@@ -356,7 +354,7 @@ fn test_deny_paths_filters_files() {
 #[test]
 fn test_deny_paths_no_patterns_allows_all() {
     let config = make_config(true, vec![role("default", &[], &[])]);
-    let filter = RepoFilter::from_config(&config, "agent");
+    let filter = RepoFilter::from_config(&config, "default");
 
     // Everything allowed when no deny_paths
     assert!(filter.is_path_allowed("/var/lib/engine/repos/platform/harnesses/ana/CLAUDE.md"));
@@ -374,7 +372,7 @@ fn test_filter_vec_by_path() {
             &["harnesses/*/CLAUDE.md"],
         )],
     );
-    let filter = RepoFilter::from_config(&config, "agent");
+    let filter = RepoFilter::from_config(&config, "default");
 
     let items = vec![
         "/var/lib/engine/repos/platform/src/main.rs",
@@ -405,7 +403,20 @@ deny_paths = ["harnesses/*/CLAUDE.md", "crew/*/CLAUDE.md"]
     assert_eq!(config.roles[0].deny_paths.len(), 2);
     assert_eq!(config.roles[0].deny_paths[0], "harnesses/*/CLAUDE.md");
 
-    let filter = RepoFilter::from_config(&config, "agent");
+    let filter = RepoFilter::from_config(&config, "default");
     assert!(!filter.is_path_allowed("/var/lib/engine/repos/platform/harnesses/ana/CLAUDE.md"));
     assert!(filter.is_path_allowed("/var/lib/engine/repos/platform/src/main.rs"));
+}
+
+#[test]
+fn access_refuses_unknown_roles_and_invalid_path_rules() {
+    for roles in [
+        vec![role("reader", &["*"], &[])],
+        vec![role("default", &["*"], &[])],
+        vec![role_with_paths("other", &["*"], &[], &["["])],
+    ] {
+        let filter = RepoFilter::from_config(&make_config(true, roles), "other");
+        assert!(!filter.is_result_allowed(Some("beta"), "src/lib.rs"));
+        assert!(!filter.is_unrestricted());
+    }
 }

@@ -1,0 +1,180 @@
+cli bc
+cli bc create
+cli bc delete
+cli bc list
+cli bc recall
+cli bead
+cli bead auto-link
+cli bead history
+cli bead link
+cli bead reconstruct-causality
+cli bead similar
+cli benchmark
+cli bundle
+cli bundle add
+cli bundle additions
+cli bundle check
+cli bundle create
+cli bundle drift
+cli bundle list
+cli bundle remove
+cli bundle show
+cli bundle stats
+cli bundle suggest
+cli calibrate
+cli completions
+cli connect
+cli context
+cli coverage
+cli deps
+cli feedback
+cli feedback lineage
+cli feedback lineage list
+cli feedback lineage store
+cli feedback list
+cli feedback review-due
+cli feedback stats
+cli feedback submit
+cli grep
+cli history
+cli hook
+cli hook expand
+cli hook hot-topics
+cli hook inject-context
+cli hook install
+cli hook install-git-hook
+cli hook memory-refresh
+cli hook post-tool-use
+cli hook post-tool-use-failure
+cli hook prime-context
+cli hook session-context
+cli hook status
+cli hook uninstall
+cli hook uninstall-git-hook
+cli hooks
+cli hooks bundle
+cli hooks install
+cli hooks status
+cli hooks uninstall
+cli hotspots
+cli impact
+cli index
+cli index-bead
+cli init
+cli log
+cli mark
+cli ontology
+cli ontology expand
+cli ontology infer
+cli ontology list
+cli ontology path
+cli ontology show
+cli ontology tree
+cli pack
+cli pack export
+cli pack import
+cli pack verify
+cli predict
+cli prime
+cli purge
+cli recall
+cli reconcile
+cli refs
+cli refs callees
+cli refs find
+cli refs symbols
+cli related
+cli review
+cli run
+cli search
+cli serve
+cli similar
+cli status
+cli tag
+cli tag add
+cli tag list
+cli tag remove
+cli tour
+cli watch
+http DELETE /cmd/{name}
+http GET /
+http GET /archive/entry/{id}
+http GET /archive/recent
+http GET /archive/search
+http GET /beads
+http GET /bundles
+http GET /bundles/{name}
+http GET /chunk/{id}
+http GET /cmd
+http GET /cmd/{name}
+http GET /commands
+http GET /context
+http GET /deps
+http GET /feedback
+http GET /feedback/lineage
+http GET /feedback/stats
+http GET /grep
+http GET /groups
+http GET /healthz
+http GET /history
+http GET /hotspots
+http GET /impact
+http GET /injections/{id}
+http GET /metrics
+http GET /ontology
+http GET /ontology/{tag}
+http GET /prime
+http GET /read
+http GET /refs
+http GET /related
+http GET /repos
+http GET /repos/{name}/files
+http GET /review
+http GET /search
+http GET /similar
+http GET /status
+http GET /suggest
+http GET /symbols
+http GET /tags
+http GET /version
+http POST /cmd
+http POST /feedback
+http POST /feedback/lineage
+http POST /injections
+http POST /injections/{id}/items
+http POST /webhook/push
+mcp archive_recent
+mcp archive_search
+mcp chunk_neighbors
+mcp commit_search
+mcp context
+mcp dependencies
+mcp feedback_lineage_list
+mcp feedback_lineage_store
+mcp feedback_list
+mcp feedback_stats
+mcp feedback_submit
+mcp file_history
+mcp find_refs
+mcp grep
+mcp hotspots
+mcp impact
+mcp knowledge_context
+mcp knowledge_export
+mcp knowledge_import
+mcp knowledge_import_promote
+mcp knowledge_inferred_extract
+mcp knowledge_knot
+mcp knowledge_query
+mcp knowledge_reconcile_mentions
+mcp knowledge_share
+mcp list_symbols
+mcp prime
+mcp read_chunk
+mcp related
+mcp review
+mcp search
+mcp search_beads
+mcp similar
+mcp status
+mcp test_coverage

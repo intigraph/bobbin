@@ -27,45 +27,32 @@ pub struct RepoFilter {
 impl RepoFilter {
     /// Build a filter from config and the caller's role string.
     ///
-    /// If no `[access]` section is configured (empty roles list), returns
-    /// a permissive filter that allows everything.
+    /// With no roles, respect the configured default. With rules, require a
+    /// match and a valid set of path patterns before granting access.
     pub fn from_config(config: &AccessConfig, role: &str) -> Self {
-        if config.roles.is_empty() {
+        let deny_all = Self {
+            default_allow: false,
+            ..Self::allow_all()
+        };
+        if config.roles.is_empty() && config.default_allow {
             return Self::allow_all();
         }
-
-        // Find matching role config (most specific wins)
-        let matched = Self::find_matching_role(&config.roles, role);
-
-        match matched {
-            Some(role_config) => {
-                let allowed = if role_config.allow.is_empty() {
-                    None // No allow list = use default_allow
-                } else {
-                    Some(role_config.allow.iter().cloned().collect())
-                };
-                let denied = role_config.deny.iter().cloned().collect();
-                let denied_paths = role_config
-                    .deny_paths
-                    .iter()
-                    .filter_map(|p| Pattern::new(p).ok())
-                    .collect();
-                Self {
-                    allowed,
-                    denied,
-                    default_allow: config.default_allow,
-                    denied_paths,
-                }
-            }
-            None => {
-                // No matching role — use default_allow with no explicit grants
-                Self {
-                    allowed: None,
-                    denied: HashSet::new(),
-                    default_allow: config.default_allow,
-                    denied_paths: Vec::new(),
-                }
-            }
+        let Some(rule) = Self::find_matching_role(&config.roles, role) else {
+            return deny_all;
+        };
+        let Ok(denied_paths) = rule
+            .deny_paths
+            .iter()
+            .map(|p| Pattern::new(p))
+            .collect::<Result<Vec<_>, _>>()
+        else {
+            return deny_all;
+        };
+        Self {
+            allowed: (!rule.allow.is_empty()).then(|| rule.allow.iter().cloned().collect()),
+            denied: rule.deny.iter().cloned().collect(),
+            default_allow: config.default_allow,
+            denied_paths,
         }
     }
 
@@ -269,7 +256,6 @@ impl RepoFilter {
     /// Matching priority:
     /// 1. Exact match (e.g. "aegis/crew/ian" matches "aegis/crew/ian")
     /// 2. Wildcard match, most specific first (e.g. "aegis/crew/*" before "aegis/*")
-    /// 3. "default" role as fallback
     fn find_matching_role<'a>(roles: &'a [RoleConfig], role: &str) -> Option<&'a RoleConfig> {
         // 1. Exact match
         if let Some(r) = roles.iter().find(|r| r.name == role) {
@@ -292,12 +278,7 @@ impl RepoFilter {
                 }
             }
         }
-        if best_match.is_some() {
-            return best_match;
-        }
-
-        // 3. "default" fallback
-        roles.iter().find(|r| r.name == "default")
+        best_match
     }
 
     /// Check if a repo name matches any pattern in the set.

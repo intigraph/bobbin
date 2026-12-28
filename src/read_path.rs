@@ -21,9 +21,41 @@ fn is_file(path: &Path) -> io::Result<bool> {
     }
 }
 
+/// Restricted reads need a checkout and a repository-relative path. Do not
+/// fall back to a workspace file, even when the workspace shares its name
+/// with a repository. Check the canonical target to reject symlink aliases.
+pub(crate) fn authorized_read_path(
+    root: &Path,
+    file: &str,
+    repo: Option<&str>,
+    repo_prefix: Option<&str>,
+    access: &crate::access::RepoFilter,
+) -> io::Result<PathBuf> {
+    if access.is_unrestricted() {
+        return resolve_read_path(root, file, repo, repo_prefix);
+    }
+    let denied = || failure("File not found".into());
+    let repo = repo.ok_or_else(denied)?;
+    let valid_component = |name: &str| matches!(Path::new(name).components().next(), Some(Component::Normal(part)) if part == name);
+    if !valid_component(repo)
+        || repo.trim() != repo
+        || !file.split('/').all(valid_component)
+        || !access.is_allowed(repo)
+        || !access.is_result_allowed(Some(repo), file)
+    {
+        return Err(denied());
+    }
+    let repos = root.join(repo_prefix.unwrap_or("repos")).canonicalize()?;
+    let candidate = repos.join(repo).join(file);
+    if candidate.canonicalize()?.as_os_str() != candidate.as_os_str() || !is_file(&candidate)? {
+        return Err(denied());
+    }
+    Ok(candidate)
+}
+
 /// Resolve only existing files. Never select an arbitrary repository when a
 /// repository-relative path has multiple matches.
-pub(crate) fn resolve_read_path(
+fn resolve_read_path(
     root: &Path,
     file: &str,
     repo: Option<&str>,

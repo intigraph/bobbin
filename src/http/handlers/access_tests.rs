@@ -472,3 +472,66 @@ async fn checkout_endpoints_use_the_recorded_name_of_the_checkout() {
         assert_eq!(fx.get(&uri).await.0, StatusCode::BAD_REQUEST, "{uri}");
     }
 }
+
+#[tokio::test]
+async fn chunk_access_filters_before_selecting_a_row() {
+    let fx = Fixture::new().await;
+    let control = fx.ok("/chunk/beta-id?role=open").await;
+    assert!(control["content"].as_str().unwrap().contains("beta_text"));
+
+    for role in ALPHA_ONLY_ROLES {
+        let uri = format!("/chunk/beta-id?role={role}");
+        let (status, body) = fx.get(&uri).await;
+        assert_no_beta_text(&uri, &body);
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        let uri = format!("/chunk/same-id?role={role}");
+        let body = fx.ok(&uri).await;
+        assert_no_beta_text(&uri, &body);
+        assert!(body["content"].as_str().unwrap().contains("alpha_text"));
+    }
+
+    for uri in [
+        "/chunk/alpha-id?role=deny-beta-and-nested",
+        "/chunk/alpha-id?role=unrecognized",
+        "/chunk/missing?role=open",
+    ] {
+        assert_eq!(fx.get(uri).await.0, StatusCode::NOT_FOUND, "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn read_access_requires_an_allowed_checkout() {
+    let fx = Fixture::new().await;
+    for repo in ["alpha", "beta"] {
+        let dir = fx.dir.path().join("repos").join(repo).join("src");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("lib.rs"), format!("{repo}_text")).unwrap();
+    }
+    let read = "/read?start_line=1&end_line=1";
+    for role in ALPHA_ONLY_ROLES {
+        let uri = format!("{read}&role={role}&file=src/lib.rs");
+        assert_eq!(
+            fx.ok(&format!("{uri}&repo=alpha")).await["content"],
+            "alpha_text"
+        );
+        let (status, body) = fx.get(&format!("{uri}&repo=beta")).await;
+        assert_no_beta_text(&uri, &body);
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+    for query in [
+        "role=deny-beta&file=repos/beta/src/lib.rs",
+        "role=deny-beta&repo=beta/&file=src/lib.rs",
+        "role=unrecognized&repo=alpha&file=src/lib.rs",
+    ] {
+        assert_eq!(
+            fx.get(&format!("{read}&{query}")).await.0,
+            StatusCode::NOT_FOUND
+        );
+    }
+    assert_eq!(
+        fx.ok(&format!("{read}&role=open&file=repos/beta/src/lib.rs"))
+            .await["content"],
+        "beta_text"
+    );
+}
