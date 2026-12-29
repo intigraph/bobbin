@@ -109,7 +109,8 @@ as `previous` and a fresh, unique string as `checkpoint`. The adapter owns
 event routing, page selection and checkpoint interpretation. Supply complete
 issue records including labels and any comments to index. Filtered records
 (including inbox pointers) remove prior matches. Omitted IDs stay untouched.
-Each ID may appear once across both arrays, up to 500 IDs and 4 MiB total.
+Each ID may appear once across both arrays and must fit in 128 UTF-8 bytes.
+An update can contain at most 500 IDs and 4 MiB total.
 
 Serialize deliveries with other index writers. Bobbin stores the checkpoint
 after vector and hash writes succeed. A failure can leave partial writes.

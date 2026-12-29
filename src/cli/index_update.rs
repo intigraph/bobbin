@@ -9,6 +9,7 @@ use fs4::FileExt;
 use std::{collections::HashSet, io::Read, path::Path};
 
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_ID_BYTES: usize = 128;
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -46,6 +47,11 @@ fn prepare(input: impl Read, config: &BeadsConfig, rig: &str) -> Result<Batch> {
         .iter()
         .chain(update.upsert.iter().map(|row| &row.id))
     {
+        // Comment assembly copies the issue ID once per comment.
+        ensure!(
+            id.len() <= MAX_ID_BYTES,
+            "Item ID exceeds {MAX_ID_BYTES} bytes"
+        );
         ensure!(
             !id.trim().is_empty() && keys.insert(bead_file_path(rig, id)),
             "Empty or duplicate item ID"

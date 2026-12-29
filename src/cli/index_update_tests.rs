@@ -24,6 +24,24 @@ fn rejects_oversized_and_ambiguous_updates() {
     assert!(prepare(&bytes[..], &BeadsConfig::default(), "demo").is_err());
 }
 
+#[test]
+fn bounds_id_bytes_before_comment_expansion() {
+    let id = "é".repeat(64);
+    let update = |id: &str| {
+        json!({"checkpoint":"next","remove":[],
+        "upsert":[{"id":id,"title":"Inbox: pointer","comments":[{},{}]}]})
+    };
+    assert!(batch("demo", update(&id)).is_ok());
+    let oversized = format!("{id}x");
+    for value in [
+        update(&oversized),
+        json!({"checkpoint":"next","remove":[oversized],"upsert":[]}),
+    ] {
+        let err = batch("demo", value).err().expect("oversized ID accepted");
+        assert_eq!(err.to_string(), "Item ID exceeds 128 bytes");
+    }
+}
+
 #[tokio::test]
 async fn hash_failure_keeps_checkpoint_and_replay_restores_exact_keys() -> Result<()> {
     let dir = tempfile::tempdir()?;
@@ -74,10 +92,18 @@ async fn hash_failure_keeps_checkpoint_and_replay_restores_exact_keys() -> Resul
         assert_eq!(store.get_meta(key)?.as_deref(), Some("new?"));
         assert_eq!(vectors.count().await?, 2);
         let expected = HashSet::from(["beads:demo:a".to_owned(), "beads:other:a".to_owned()]);
-        let paths = vectors.get_all_file_paths(Some(BEADS_HASH_REPO)).await?;
-        assert_eq!(paths.into_iter().collect::<HashSet<_>>(), expected);
+        let rows = vectors
+            .get_all_chunks_with_embeddings(Some(BEADS_HASH_REPO))
+            .await?;
+        assert_eq!(rows.len(), 2);
         assert_eq!(store.get_all_indexed_files(BEADS_HASH_REPO)?, expected);
-        for chunk in delta.chunks.iter().chain(&other.chunks) {
+        for (chunk, embedding) in [(&delta.chunks[0], [2.; 4]), (&other.chunks[0], [1.; 4])] {
+            let (stored, vector, _) = rows
+                .iter()
+                .find(|(row, _, _)| row.file_path == chunk.file_path)
+                .expect("missing indexed issue");
+            assert_eq!(stored.content, chunk.content);
+            assert_eq!(vector.as_slice(), embedding);
             assert_eq!(
                 store.get_file_hash(BEADS_HASH_REPO, &chunk.file_path)?,
                 Some(content_hash(&chunk.content))
