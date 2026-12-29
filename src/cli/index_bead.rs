@@ -152,7 +152,9 @@ pub async fn run(args: IndexBeadArgs, output: OutputConfig) -> Result<()> {
         }
     }
 
-    let (metadata_store, mut vector_store, embed) = open_index(&repo_root, &config).await?;
+    let metadata_store = MetadataStore::open(&Config::db_path(&repo_root))?;
+    let mut vector_store = open_vectors(&repo_root, &config, &metadata_store).await?;
+    let embed = load_embedder(&config).await?;
 
     let mut beads_config = config.beads.clone();
     beads_config.enabled = true;
@@ -230,13 +232,12 @@ pub async fn run(args: IndexBeadArgs, output: OutputConfig) -> Result<()> {
 #[path = "index_update.rs"]
 mod update;
 
-async fn open_index(
+async fn open_vectors(
     repo_root: &std::path::Path,
     config: &Config,
-) -> Result<(MetadataStore, VectorStore, Embedder)> {
-    let db_path = Config::db_path(repo_root);
+    metadata_store: &MetadataStore,
+) -> Result<VectorStore> {
     let lance_path = Config::lance_path(repo_root);
-    let metadata_store = MetadataStore::open(&db_path).context("Failed to open metadata store")?;
 
     // `embedding_model` is written by the first successful `bobbin index` and
     // is the only durable evidence that one ever ran. The lance directory is
@@ -260,18 +261,18 @@ async fn open_index(
         Some(_) => {}
     }
 
+    let embedding_dim = embedder::resolve_dimension(&config.embedding)?;
+    VectorStore::open_incremental(&lance_path, embedding_dim as i32)
+        .await
+        .context("Failed to open vector store")
+}
+
+async fn load_embedder(config: &Config) -> Result<Embedder> {
     let model_dir = Config::model_cache_dir()?;
     embedder::ensure_model_for_config(&model_dir, &config.embedding)
         .await
         .context("Failed to ensure embedding model is available")?;
-    let embedding_dim = embedder::resolve_dimension(&config.embedding)?;
-    let vector_store = VectorStore::open_with_dim(&lance_path, embedding_dim as i32)
-        .await
-        .context("Failed to open vector store")?;
-    let embed = Embedder::from_config(&config.embedding, &model_dir)
-        .context("Failed to load embedding model")?;
-
-    Ok((metadata_store, vector_store, embed))
+    Embedder::from_config(&config.embedding, &model_dir).context("Failed to load embedding model")
 }
 
 #[cfg(test)]

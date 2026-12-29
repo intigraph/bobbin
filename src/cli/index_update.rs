@@ -1,8 +1,10 @@
 //! One adapter-supplied update. Only the adapter interprets checkpoint strings.
-use super::{open_index, IndexBeadArgs, OutputConfig, BEADS_HASH_REPO, BEADS_SOURCE_LABEL};
+use super::{
+    load_embedder, open_vectors, IndexBeadArgs, OutputConfig, BEADS_HASH_REPO, BEADS_SOURCE_LABEL,
+};
 use crate::config::{BeadsConfig, Config};
 use crate::index::beads::{bead_file_path, chunks_from_records, content_hash, rig_of, IssueRecord};
-use crate::storage::{MetadataStore, VectorStore};
+use crate::storage::MetadataStore;
 use crate::types::Chunk;
 use anyhow::{ensure, Context, Result};
 use fs4::FileExt;
@@ -90,20 +92,14 @@ pub(super) async fn run(
         return Ok(());
     }
     let batch = prepare(std::io::stdin().lock(), board, rig)?;
-    let lock = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path.with_extension("update.lock"))?;
-    lock.try_lock_exclusive()
-        .context("Another index update is in progress")?;
-    let (store, mut vectors, embedder) = open_index(root, config).await?;
-    let texts: Vec<_> = batch.chunks.iter().map(|c| c.content.as_str()).collect();
-    let embeddings = if texts.is_empty() {
-        vec![]
-    } else {
-        embedder.embed_batch(&texts).await?
-    };
-    apply(&store, &mut vectors, &key, &batch, &embeddings).await?;
+    apply(root, config, &key, &batch, async || {
+        let texts: Vec<_> = batch.chunks.iter().map(|c| c.content.as_str()).collect();
+        if texts.is_empty() {
+            return Ok(vec![]);
+        }
+        load_embedder(config).await?.embed_batch(&texts).await
+    })
+    .await?;
     if output.json || !output.quiet {
         println!("{}", serde_json::to_string(&batch.checkpoint)?);
     }
@@ -111,18 +107,28 @@ pub(super) async fn run(
 }
 
 async fn apply(
-    store: &MetadataStore,
-    vectors: &mut VectorStore,
+    root: &Path,
+    config: &Config,
     key: &str,
     batch: &Batch,
-    embeddings: &[Vec<f32>],
+    embed: impl AsyncFnOnce() -> Result<Vec<Vec<f32>>>,
 ) -> Result<()> {
+    let path = Config::db_path(root);
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path.with_extension("update.lock"))?;
+    lock.try_lock_exclusive()
+        .context("Another index update is in progress")?;
+    let store = MetadataStore::open(&path)?;
     let repo = BEADS_HASH_REPO;
     let current = store.get_meta(key)?;
     if current.as_ref() == Some(&batch.checkpoint) {
         return Ok(());
     }
     ensure!(current == batch.previous, "Stale update checkpoint");
+    let mut vectors = open_vectors(root, config, &store).await?;
+    let embeddings = embed().await?;
     ensure!(
         embeddings.len() == batch.chunks.len(),
         "Incomplete embeddings"
@@ -133,7 +139,7 @@ async fn apply(
         vectors
             .insert(
                 &batch.chunks,
-                embeddings,
+                &embeddings,
                 &vec![None; batch.chunks.len()],
                 repo,
                 BEADS_SOURCE_LABEL,

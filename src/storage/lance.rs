@@ -295,7 +295,15 @@ impl VectorStore {
 
     /// Open or create a vector store with a specific embedding dimension
     pub async fn open_with_dim(path: &Path, embedding_dim: i32) -> Result<Self> {
-        // Ensure parent directory exists
+        Self::open_tables(path, embedding_dim, true).await
+    }
+
+    /// Incremental writers cannot repopulate tables after a schema change.
+    pub(crate) async fn open_incremental(path: &Path, embedding_dim: i32) -> Result<Self> {
+        Self::open_tables(path, embedding_dim, false).await
+    }
+
+    async fn open_tables(path: &Path, embedding_dim: i32, allow_recreation: bool) -> Result<Self> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
                 .with_context(|| format!("Failed to create directory: {}", parent.display()))?;
@@ -314,6 +322,14 @@ impl VectorStore {
             .await
             .context("Failed to list tables")?;
 
+        let check_schema = |name: &str, actual: &Schema, expected: &Schema| -> Result<()> {
+            anyhow::ensure!(
+                allow_recreation || actual.fields() == expected.fields(),
+                "Incompatible {name} schema. Rebuild the full index with `bobbin index --force --include-beads`."
+            );
+            Ok(())
+        };
+
         let table = if tables.contains(&TABLE_NAME.to_string()) {
             let t = conn
                 .open_table(TABLE_NAME)
@@ -329,6 +345,7 @@ impl VectorStore {
                 .await
                 .context("Failed to read chunks table schema")?;
             let expected = Self::build_schema(embedding_dim);
+            check_schema(TABLE_NAME, &table_schema, &expected)?;
             let on_disk: Vec<&str> = table_schema
                 .fields()
                 .iter()
@@ -368,6 +385,7 @@ impl VectorStore {
                 .await
                 .context("Failed to read deps table schema")?;
             let expected = Self::deps_schema();
+            check_schema(DEPS_TABLE_NAME, &table_schema, &expected)?;
             let on_disk: Vec<&str> = table_schema
                 .fields()
                 .iter()
@@ -404,6 +422,7 @@ impl VectorStore {
                 .await
                 .context("Failed to read chunk_edges table schema")?;
             let expected = Self::chunk_edges_schema();
+            check_schema(CHUNK_EDGES_TABLE_NAME, &table_schema, &expected)?;
             let on_disk: Vec<&str> = table_schema
                 .fields()
                 .iter()
@@ -440,6 +459,7 @@ impl VectorStore {
                 .await
                 .context("Failed to read entities table schema")?;
             let expected = Self::entities_schema(embedding_dim);
+            check_schema(ENTITIES_TABLE_NAME, &table_schema, &expected)?;
             let on_disk: Vec<&str> = table_schema
                 .fields()
                 .iter()
