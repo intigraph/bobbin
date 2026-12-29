@@ -35,7 +35,7 @@
       "source": "src/mcp/server.rs",
       "subject": "http://aegis.gastown.local/ontology/code/bobbin/src%2Fmcp%2Fserver.rs",
       "summary": "The MCP server advertises the tool interface; defining source is the authority for tool names, inputs and feature conditions.",
-      "source_sha256": "2e8c31621c3b46d56df0e26c54e6da080b18f3295acfe45eae36bfe6b3c908e3",
+      "source_sha256": "d2dbff1321920840af54e34aab8a85ce505b9c6c692545b4f3447a4869c95f05",
       "properties": {
         "interfaceKind": "MCP",
         "publicName": "Bobbin MCP tools"
