@@ -139,7 +139,7 @@ name = "default"
 allow = ["bobbin"]
 ```
 
-Agents with no role match see only `bobbin`. Humans see everything.
+The `default` role sees only `bobbin`. The `human` role sees everything. Other roles see no repositories.
 
 ### Block sensitive paths
 

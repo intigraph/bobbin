@@ -125,3 +125,37 @@ async fn read_access_uses_server_role_and_requires_readable_rules() {
     std::fs::remove_file(config_path).unwrap();
     assert!(read("alpha", "src/lib.rs").await.is_err());
 }
+
+#[tokio::test]
+async fn read_access_forwards_role_and_repo_to_remote() {
+    use axum::extract::Query;
+    use std::collections::HashMap;
+
+    let app = axum::Router::new().route(
+        "/read",
+        axum::routing::get(|Query(params): Query<HashMap<String, String>>| async move {
+            axum::Json(params)
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let dir = tempfile::tempdir().unwrap();
+    let server =
+        BobbinMcpServer::with_remote(dir.path().into(), Some(url), "readers/one".into()).unwrap();
+    let result = server
+        .read_chunk(Parameters(ReadChunkRequest {
+            file: "src/lib.rs".into(),
+            repo: Some("alpha".into()),
+            start_line: 1,
+            end_line: 1,
+            context: None,
+        }))
+        .await
+        .unwrap();
+    task.abort();
+    let params: serde_json::Value =
+        serde_json::from_str(&result.content[0].as_text().unwrap().text).unwrap();
+    assert_eq!(params["role"], "readers/one");
+    assert_eq!(params["repo"], "alpha");
+}
