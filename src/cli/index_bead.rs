@@ -51,8 +51,17 @@ const BEADS_SOURCE_LABEL: &str = "beads";
 
 #[derive(Args)]
 pub struct IndexBeadArgs {
-    /// Bead identifier to reindex (e.g. bo-abc123)
+    /// Bead ID, or configured database name for --apply-update or --checkpoint
+    #[arg(value_name = "ID_OR_DATABASE")]
     pub bead_id: String,
+
+    /// Apply one bounded JSON update from stdin
+    #[arg(long, conflicts_with_all = ["checkpoint", "rig", "force"])]
+    pub apply_update: bool,
+
+    /// Print the last successful update checkpoint as JSON
+    #[arg(long, conflicts_with_all = ["rig", "force"])]
+    pub checkpoint: bool,
 
     /// Restrict the lookup to one rig (default: every configured database)
     #[arg(long)]
@@ -123,6 +132,9 @@ pub async fn run(args: IndexBeadArgs, output: OutputConfig) -> Result<()> {
              (see docs/plans/beads-integration.md).",
             config_path.display()
         );
+    }
+    if args.apply_update || args.checkpoint {
+        return update::run(&repo_root, &config, &args, output).await;
     }
     if let Some(ref rig) = args.rig {
         let known: Vec<&str> = config
@@ -215,7 +227,10 @@ pub async fn run(args: IndexBeadArgs, output: OutputConfig) -> Result<()> {
     Ok(())
 }
 
-pub(super) async fn open_index(
+#[path = "index_update.rs"]
+mod update;
+
+async fn open_index(
     repo_root: &std::path::Path,
     config: &Config,
 ) -> Result<(MetadataStore, VectorStore, Embedder)> {

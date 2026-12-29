@@ -38,8 +38,8 @@ use crate::types::Chunk;
 /// One `issues.jsonl` record. Unknown fields are ignored — br adds fields over
 /// time and a new one must not take bead search down.
 #[derive(Debug, Deserialize)]
-struct JsonlIssue {
-    id: String,
+pub(crate) struct JsonlIssue {
+    pub(crate) id: String,
     #[serde(default)]
     title: String,
     #[serde(default)]
@@ -151,6 +151,14 @@ pub(super) fn fetch_from_file(
     let rig = rig_of(db_name);
     let records = read_records(path, |id| only_id.is_none_or(|want| want == id))?;
 
+    Ok(chunks_from_records(config, rig, records))
+}
+
+pub(crate) fn chunks_from_records(
+    config: &BeadsConfig,
+    rig: &str,
+    records: Vec<JsonlIssue>,
+) -> Vec<Chunk> {
     let mut issues: Vec<BeadRow> = Vec::new();
     let mut comments: Vec<CommentRow> = Vec::new();
     let mut labels_by_issue: HashMap<String, Vec<String>> = HashMap::new();
@@ -188,13 +196,13 @@ pub(super) fn fetch_from_file(
         });
     }
 
-    Ok(rows_to_chunks(
+    rows_to_chunks(
         rig,
         issues,
         &comments,
         &labels_by_issue,
         &config.exclude_labels,
-    ))
+    )
 }
 
 /// Snapshot metadata for named beads, read from the JSONL exports.
