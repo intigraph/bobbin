@@ -611,9 +611,11 @@ impl Client {
         start_line: u32,
         end_line: u32,
         context: Option<u32>,
+        role: &str,
     ) -> Result<ReadChunkResponse> {
         let url = format!("{}/read", self.base_url);
         let mut params: Vec<(&str, String)> = vec![
+            ("role", role.to_string()),
             ("file", file.to_string()),
             ("start_line", start_line.to_string()),
             ("end_line", end_line.to_string()),

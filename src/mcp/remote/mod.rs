@@ -127,7 +127,7 @@ impl RemoteBackend {
         req: &ReadChunkRequest,
     ) -> Result<CallToolResult, McpError> {
         let p = read_chunk_params(req);
-        self.get("read_chunk", "/read", p).await
+        self.get("read_chunk", "/read", self.role_param(p)).await
     }
 
     // -----------------------------------------------------------------------

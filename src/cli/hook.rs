@@ -6210,7 +6210,10 @@ async fn run_post_tool_use_failure_remote(
                 (1, 50)
             };
 
-            if let Ok(chunk) = client.read_chunk(&server_path, start, end, Some(5)).await {
+            if let Ok(chunk) = client
+                .read_chunk(&server_path, start, end, Some(5), role)
+                .await
+            {
                 let chunk_lines = chunk.content.lines().count();
                 if lines_used + chunk_lines + 3 <= budget {
                     let line_info = error_ref
@@ -6246,7 +6249,8 @@ async fn run_post_tool_use_failure_remote(
                         if lines_used >= budget {
                             break;
                         }
-                        if let Ok(rel_chunk) = client.read_chunk(&rel.path, 1, 30, None).await {
+                        if let Ok(rel_chunk) = client.read_chunk(&rel.path, 1, 30, None, role).await
+                        {
                             let chunk_lines = rel_chunk.content.lines().count();
                             if lines_used + chunk_lines + 3 <= budget {
                                 direct_output.push_str(&format!(

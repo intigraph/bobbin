@@ -22,3 +22,6 @@ pub(crate) async fn admit_query() -> Result<queries::Query<'static>, rmcp::Error
         .await
         .map_err(|message| rmcp::ErrorData::internal_error(message, None))
 }
+
+#[cfg(test)]
+mod access_inventory;

@@ -281,6 +281,7 @@ pub(super) async fn context(
 
 #[derive(Deserialize)]
 pub(super) struct ReadChunkParams {
+    role: Option<String>,
     /// Repository name from the search result.
     repo: Option<String>,
     /// File path (relative to repo root)
@@ -308,15 +309,27 @@ pub(super) async fn read_chunk(
     State(state): State<Arc<AppState>>,
     Query(params): Query<ReadChunkParams>,
 ) -> Result<Json<ReadChunkResponse>, (StatusCode, Json<ErrorBody>)> {
-    let ctx = params.context.unwrap_or(0);
-    let (content, actual_start, actual_end) = read_file_lines(
+    let access = super::resolve_filter(&state, params.role.as_deref());
+    let file_path = crate::read_path::authorized_read_path(
         &state.repo_root,
         &params.file,
         params.repo.as_deref(),
         state.config.server.repo_path_prefix.as_deref(),
+        &access,
+    )
+    .map_err(|_| {
+        (
+            StatusCode::NOT_FOUND,
+            Json(ErrorBody {
+                error: "File not found".into(),
+            }),
+        )
+    })?;
+    let (content, actual_start, actual_end) = read_file_lines(
+        &file_path,
         params.start_line,
         params.end_line,
-        ctx,
+        params.context.unwrap_or(0),
     )
     .map_err(internal_error)?;
 
@@ -332,17 +345,12 @@ pub(super) async fn read_chunk(
 }
 
 fn read_file_lines(
-    repo_root: &std::path::Path,
-    file: &str,
-    repo: Option<&str>,
-    repo_prefix: Option<&str>,
+    file_path: &std::path::Path,
     start: u32,
     end: u32,
     context: u32,
 ) -> anyhow::Result<(String, u32, u32)> {
-    let file_path = crate::read_path::resolve_read_path(repo_root, file, repo, repo_prefix)?;
-
-    let content = std::fs::read_to_string(&file_path)?;
+    let content = std::fs::read_to_string(file_path)?;
     let lines: Vec<&str> = content.lines().collect();
     let total_lines = lines.len() as u32;
 
