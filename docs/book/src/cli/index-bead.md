@@ -90,3 +90,17 @@ bobbin index-bead "$BEAD_ID"
 ```
 
 See [Configuration Reference](../config/reference.md) for the `[beads]` section.
+
+## Seeds board events
+
+For an existing index with `[beads]` enabled and `source = "seeds"`, have the
+event handler run `bobbin seeds-event <DATABASE> [PATH]` once per notification.
+Use the exact configured database name. Serialize with other index writers.
+Acknowledge only on success and retry failed deliveries. The command reads one
+change page (requested limit up to 500), so retain queued notifications when
+behind. It does not install a listener or poll.
+
+The first delivery or a changed board identity rebuilds just that rig from the
+current board. Subsequent deliveries replace touched items and remove deleted
+or excluded ones. SQLite stores the graph, store, epoch and transaction after
+the writes succeed. With `--json` the command prints that saved cursor.

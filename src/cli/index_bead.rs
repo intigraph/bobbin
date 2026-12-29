@@ -140,42 +140,7 @@ pub async fn run(args: IndexBeadArgs, output: OutputConfig) -> Result<()> {
         }
     }
 
-    let db_path = Config::db_path(&repo_root);
-    let lance_path = Config::lance_path(&repo_root);
-    let metadata_store = MetadataStore::open(&db_path).context("Failed to open metadata store")?;
-
-    // `embedding_model` is written by the first successful `bobbin index` and
-    // is the only durable evidence that one ever ran. The lance directory is
-    // NOT that evidence — `bobbin init` creates it empty, so testing for it
-    // let this command sail past a never-indexed repo and fail later, inside
-    // the model loader, with an error about the wrong thing.
-    let current_model = config.embedding.model.as_str();
-    match metadata_store.get_meta("embedding_model")? {
-        None => bail!(
-            "No index yet at {}. Run `bobbin index --include-beads` once before \
-             using index-bead.",
-            lance_path.display()
-        ),
-        // Refuse rather than mix embedding spaces — see the module docs.
-        Some(stored) if stored != current_model => bail!(
-            "Embedding model changed ({} -> {}). A single-bead reindex cannot \
-             migrate the index; run `bobbin index --force --include-beads`.",
-            stored,
-            current_model
-        ),
-        Some(_) => {}
-    }
-
-    let model_dir = Config::model_cache_dir()?;
-    embedder::ensure_model_for_config(&model_dir, &config.embedding)
-        .await
-        .context("Failed to ensure embedding model is available")?;
-    let embedding_dim = embedder::resolve_dimension(&config.embedding)?;
-    let mut vector_store = VectorStore::open_with_dim(&lance_path, embedding_dim as i32)
-        .await
-        .context("Failed to open vector store")?;
-    let embed = Embedder::from_config(&config.embedding, &model_dir)
-        .context("Failed to load embedding model")?;
+    let (metadata_store, mut vector_store, embed) = open_index(&repo_root, &config).await?;
 
     let mut beads_config = config.beads.clone();
     beads_config.enabled = true;
@@ -248,6 +213,50 @@ pub async fn run(args: IndexBeadArgs, output: OutputConfig) -> Result<()> {
     }
 
     Ok(())
+}
+
+pub(super) async fn open_index(
+    repo_root: &std::path::Path,
+    config: &Config,
+) -> Result<(MetadataStore, VectorStore, Embedder)> {
+    let db_path = Config::db_path(repo_root);
+    let lance_path = Config::lance_path(repo_root);
+    let metadata_store = MetadataStore::open(&db_path).context("Failed to open metadata store")?;
+
+    // `embedding_model` is written by the first successful `bobbin index` and
+    // is the only durable evidence that one ever ran. The lance directory is
+    // NOT that evidence — `bobbin init` creates it empty, so testing for it
+    // let this command sail past a never-indexed repo and fail later, inside
+    // the model loader, with an error about the wrong thing.
+    let current_model = config.embedding.model.as_str();
+    match metadata_store.get_meta("embedding_model")? {
+        None => bail!(
+            "No index yet at {}. Run `bobbin index --include-beads` once before \
+             using incremental bead indexing.",
+            lance_path.display()
+        ),
+        // Refuse rather than mix embedding spaces — see the module docs.
+        Some(stored) if stored != current_model => bail!(
+            "Embedding model changed ({} -> {}). A single-bead reindex cannot \
+             migrate the index; run `bobbin index --force --include-beads`.",
+            stored,
+            current_model
+        ),
+        Some(_) => {}
+    }
+
+    let model_dir = Config::model_cache_dir()?;
+    embedder::ensure_model_for_config(&model_dir, &config.embedding)
+        .await
+        .context("Failed to ensure embedding model is available")?;
+    let embedding_dim = embedder::resolve_dimension(&config.embedding)?;
+    let vector_store = VectorStore::open_with_dim(&lance_path, embedding_dim as i32)
+        .await
+        .context("Failed to open vector store")?;
+    let embed = Embedder::from_config(&config.embedding, &model_dir)
+        .context("Failed to load embedding model")?;
+
+    Ok((metadata_store, vector_store, embed))
 }
 
 #[cfg(test)]

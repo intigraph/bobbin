@@ -33,6 +33,7 @@ mod related;
 mod review;
 mod run;
 mod search;
+mod seeds_event;
 mod serve;
 mod similar;
 mod status;
@@ -99,6 +100,9 @@ enum Commands {
 
     /// Reindex a single bead by id (incremental fast path for a bd post-write hook)
     IndexBead(index_bead::IndexBeadArgs),
+
+    /// Consume one Seeds change page for a configured database on an event
+    SeedsEvent(seeds_event::Args),
 
     /// Calibrate search parameters against git history
     Calibrate(calibrate::CalibrateArgs),
@@ -218,6 +222,7 @@ impl Commands {
             Commands::Index(_) => "index",
             Commands::Pack(_) => "pack",
             Commands::IndexBead(_) => "index-bead",
+            Commands::SeedsEvent(_) => "seeds-event",
             Commands::Calibrate(_) => "calibrate",
             Commands::Search(_) => "search",
             Commands::Context(_) => "context",
