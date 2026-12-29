@@ -90,3 +90,29 @@ bobbin index-bead "$BEAD_ID"
 ```
 
 See [Configuration Reference](../config/reference.md) for the `[beads]` section.
+
+## Applying a bounded update
+
+For an existing index with beads enabled, an external adapter can read the
+last checkpoint and submit one JSON object per delivery. Use the exact
+configured database name in place of the bead ID.
+
+```sh
+bobbin index-bead --checkpoint beads_demo
+bobbin index-bead --apply-update beads_demo <<'JSON'
+{"previous":null,"checkpoint":"page-A","upsert":[{"id":"a","title":"Fix search","status":"open","labels":[]}],"remove":["b"]}
+JSON
+```
+
+The first read returns JSON `null`. Supply that value or the last checkpoint
+as `previous` and a fresh, unique string as `checkpoint`. The adapter owns
+event routing, page selection and checkpoint interpretation. Supply complete
+issue records including labels and any comments to index. Filtered records
+(including inbox pointers) remove prior matches. Omitted IDs stay untouched.
+Each ID may appear once across both arrays and must fit in 128 UTF-8 bytes.
+An update can contain at most 500 IDs and 4 MiB total.
+
+Serialize deliveries with other index writers. Bobbin stores the checkpoint
+after vector and hash writes succeed. A failure can leave partial writes.
+Retry the same update before sending another. A repeated current checkpoint
+succeeds without rewriting rows, and a stale predecessor otherwise fails.

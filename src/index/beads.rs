@@ -162,6 +162,7 @@ struct CommentRow {
 
 mod dolt;
 mod jsonl;
+pub(crate) use jsonl::{chunks_from_records, JsonlIssue as IssueRecord};
 mod keys;
 pub mod provenance;
 pub mod seeds;
