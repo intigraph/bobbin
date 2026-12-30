@@ -102,6 +102,40 @@ class Feedback(unittest.TestCase):
         self.hook("inject")
         self.assertFalse(self.hook())
 
+    def test_headers(self):
+        for header in (
+            "Bobbin found 1 relevant files (1 source, 0 docs, 2/60 budget lines) "
+            "[injection_id: inj-deadbeef]:",
+            "# Bobbin context (1 files, 2/60 lines, 0 omitted) [injection_id: inj-deadbeef]",
+            '<bobbin-context files="1" source="1" docs="0" lines="2/60" '
+            'injection_id="inj-deadbeef">',
+        ):
+            self.assertEqual(API["header_id"](header), INJECTION)
+            self.assertIsNone(API["header_id"](header + "\n" + OUTPUT))
+        for bad in (OUTPUT.replace("direct", "fake"), OUTPUT.replace(INJECTION, "inj-123"),
+                    OUTPUT.replace("1 relevant", "0 relevant")):
+            self.assertIsNone(API["header_id"](bad))
+
+    def test_changed_backend(self):
+        self.hook("inject")
+        self.env["BOBBIN_FEEDBACK_DB"] += ".missing"
+        self.assertFalse(self.hook())
+        self.assertFalse(Path(self.env["BOBBIN_FEEDBACK_DB"]).exists())
+
+    def test_unproven_permission(self):
+        self.env["BOBBIN_FEEDBACK_ALLOWED_SESSION"] = "other"
+        self.assertEqual(self.hook("inject"), OUTPUT)
+        self.env["BOBBIN_FEEDBACK_ALLOWED_SESSION"] = SESSION
+        self.assertFalse(self.hook())
+
+    def test_unsafe_state(self):
+        state = self.home / ".bobbin-feedback-v1"
+        state.mkdir()
+        state.chmod(0o755)
+        self.assertEqual(self.hook("inject"), OUTPUT)
+        self.assertFalse(self.hook())
+        self.assertFalse(list(state.iterdir()))
+
     def test_remote(self):
         source = "https://example.invalid/api"
         detail = dict(session_id=SESSION, injection_id=INJECTION, formatted_output=OUTPUT,

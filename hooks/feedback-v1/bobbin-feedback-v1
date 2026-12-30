@@ -19,15 +19,25 @@ from urllib.parse import urlsplit
 TTL = 1800
 ID = r"inj-[0-9a-f]{8}"
 HEADER = re.compile(
-    r'^(?:Bobbin found [1-9]\d* relevant files |# Bobbin context \([1-9]\d* files, '
-    r'|<bobbin-context files="[1-9]\d*" ).*?(?:\[injection_id: |injection_id=")'
-    r'(' + ID + r')(?:\]:?|">)$', re.MULTILINE
+    r'^(?:Bobbin found [1-9]\d* relevant files \('
+    r'(?:\d+ source, \d+ docs, \d+/\d+ budget lines'
+    r'|\d+ direct, \d+ coupled, \d+ bridged, \d+/\d+ budget lines, \d+ held back)'
+    r'\) \[injection_id: (' + ID + r')\]:'
+    r'|# Bobbin context \([1-9]\d* files, \d+/\d+ lines(?:, \d+ omitted)?\) '
+    r'\[injection_id: (' + ID + r')\]'
+    r'|<bobbin-context files="[1-9]\d*" '
+    r'(?:source="\d+" docs="\d+" lines="\d+/\d+"'
+    r'|direct="\d+" coupled="\d+" bridged="\d+" chunks="\d+" budget="\d+" omitted="\d+")'
+    r' injection_id="(' + ID + r')">)$', re.MULTILINE | re.ASCII
 )
 
 
 def header_id(output):
-    matches = HEADER.findall(output)
-    return matches[0] if len(matches) == 1 else None
+    matches = HEADER.finditer(output)
+    first = next(matches, None)
+    if first and not next(matches, None):
+        return first.group(first.lastindex)
+    return None
 
 
 def digest(value):
@@ -37,7 +47,7 @@ def digest(value):
 def backend():
     server = os.getenv("BOBBIN_SERVER")
     database = os.getenv("BOBBIN_FEEDBACK_DB")
-    if server and not database:
+    if server and not database and server.startswith(("https://", "http://")):
         return server
     if database and not server and Path(database).is_absolute():
         return database
