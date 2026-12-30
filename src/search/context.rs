@@ -3097,3 +3097,7 @@ mod tests {
 #[cfg(test)]
 #[path = "context_content_tests.rs"]
 mod content_tests;
+
+#[cfg(test)]
+#[path = "context_adapter_tests.rs"]
+mod adapter_tests;
