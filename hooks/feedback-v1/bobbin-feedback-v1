@@ -79,9 +79,13 @@ def turn_marker(session, *, start):
             with marker.open("x") as stream:
                 stream.write(str(token))
             return token
-        with marker.open() as stream:
-            marker.unlink()
-            return int(stream.read())
+        # Spend the turn even if opening its token fails.
+        spent = marker.with_suffix(".spent")
+        marker.replace(spent)
+        try:
+            return int(spent.read_text())
+        finally:
+            spent.unlink()
     finally:
         os.close(directory)
 

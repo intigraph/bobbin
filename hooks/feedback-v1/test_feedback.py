@@ -82,6 +82,19 @@ class Feedback(unittest.TestCase):
         self.env["BOBBIN_FEEDBACK_ALLOWED_SESSION"] = SESSION
         self.assertFalse(self.hook())
 
+    def test_permission_lost_with_unreadable_marker(self):
+        self.hook("inject")
+        state = self.home / ".bobbin-feedback-v1"
+        marker, = state.glob("*.turn")
+        marker.chmod(0)
+        del self.env["BOBBIN_FEEDBACK_ALLOWED_SESSION"]
+        self.assertFalse(self.hook())
+        if marker.exists():
+            marker.chmod(0o600)
+        self.env["BOBBIN_FEEDBACK_ALLOWED_SESSION"] = SESSION
+        self.assertFalse(self.hook())
+        self.assertFalse(list(state.glob("*.spent")))
+
     def test_permission_lost_with_busy_ledger(self):
         self.hook("inject")
         lock = sqlite3.connect(self.home / ".bobbin-feedback-v1/requests.sqlite")
