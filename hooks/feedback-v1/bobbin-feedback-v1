@@ -1,0 +1,219 @@
+#!/usr/bin/env -S python3 -I
+"""Opt-in companion to Bobbin's prompt hook. Never submits a rating."""
+
+import fcntl
+import hashlib
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import sqlite3
+import stat
+import subprocess
+import sys
+import time
+from contextlib import closing
+from datetime import datetime
+from urllib.parse import urlsplit
+
+TTL = 1800
+ID = r"inj-[0-9a-f]{8}"
+HEADER = re.compile(
+    r'^(?:Bobbin found [1-9]\d* relevant files \('
+    r'(?:\d+ source, \d+ docs, \d+/\d+ budget lines'
+    r'|\d+ direct, \d+ coupled, \d+ bridged, \d+/\d+ budget lines, \d+ held back)'
+    r'\) \[injection_id: (' + ID + r')\]:'
+    r'|# Bobbin context \([1-9]\d* files, \d+/\d+ lines(?:, \d+ omitted)?\) '
+    r'\[injection_id: (' + ID + r')\]'
+    r'|<bobbin-context files="[1-9]\d*" '
+    r'(?:source="\d+" docs="\d+" lines="\d+/\d+"'
+    r'|direct="\d+" coupled="\d+" bridged="\d+" chunks="\d+" budget="\d+" omitted="\d+")'
+    r' injection_id="(' + ID + r')">)$', re.MULTILINE | re.ASCII
+)
+
+
+def header_id(output):
+    matches = HEADER.finditer(output)
+    first = next(matches, None)
+    if first and not next(matches, None):
+        return first.group(first.lastindex)
+    return None
+
+
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def backend():
+    server = os.getenv("BOBBIN_SERVER")
+    database = os.getenv("BOBBIN_FEEDBACK_DB")
+    if server and not database and server.startswith(("https://", "http://")):
+        return server
+    if database and not server and Path(database).is_absolute():
+        return database
+    return None
+
+
+def state_dir():
+    root = Path.home() / ".bobbin-feedback-v1"
+    root.mkdir(mode=0o700, exist_ok=True)
+    info = root.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ValueError("unsafe state directory")
+    return root
+
+
+def turn_marker(session, *, start):
+    # Serialize only marker operations. A busy ledger must never prevent a
+    # new prompt or Stop from spending the previous opportunity.
+    root = state_dir()
+    marker = root / (digest(session) + ".turn")
+    directory = os.open(root, os.O_DIRECTORY)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        if start:
+            marker.unlink(missing_ok=True)
+            token = secrets.randbelow(2**63 - 2) + 2  # Exclude legacy flags 0 and 1.
+            with marker.open("x") as stream:
+                stream.write(str(token))
+            return token
+        # Spend the turn even if opening its token fails.
+        spent = marker.with_suffix(".spent")
+        marker.replace(spent)
+        try:
+            return int(spent.read_text())
+        finally:
+            spent.unlink()
+    finally:
+        os.close(directory)
+
+
+def ledger():
+    db = sqlite3.connect(state_dir() / "requests.sqlite", timeout=0.25)
+    db.execute("""CREATE TABLE IF NOT EXISTS receipts (
+        session TEXT, injection TEXT, source TEXT, created REAL, pending INTEGER,
+        PRIMARY KEY(session, injection))""")
+    return db
+
+
+def record(session, injection, token):
+    source = backend()
+    with closing(ledger()) as db, db:
+        now = time.time()
+        db.execute("DELETE FROM receipts WHERE created < ?", (now - TTL,))
+        if injection and source and os.getenv("BOBBIN_FEEDBACK_ALLOWED_SESSION") == session:
+            db.execute("INSERT OR IGNORE INTO receipts VALUES (?,?,?,?,?)",
+                       (digest(session), injection, digest(source), now, token))
+
+
+def take(session):
+    token = turn_marker(session, start=False)
+    with closing(ledger()) as db:
+        return db.execute("SELECT injection, source, created FROM receipts "
+                          "WHERE session=? AND pending=?", (digest(session), token)).fetchone()
+
+
+def remote_detail(source, injection):
+    url = urlsplit(source)
+    if url.username is not None or url.query or url.fragment:
+        return None
+    if url.scheme == "https":
+        client = http.client.HTTPSConnection
+    elif url.scheme == "http" and url.hostname in ("localhost", "127.0.0.1", "::1"):
+        client = http.client.HTTPConnection
+    else:
+        return None
+    with closing(client(url.hostname, url.port, timeout=1)) as conn:
+        conn.request("GET", url.path.rstrip("/") + "/injections/" + injection)
+        response = conn.getresponse()
+        if response.status == 200:
+            body = response.read(524289)
+            if len(body) <= 524288:
+                return json.loads(body)
+    return None
+
+
+def unrated(source, injection, session):
+    if source.startswith("/"):
+        uri = Path(source).as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True, timeout=0.25)) as db:
+            row = db.execute("""
+                SELECT timestamp, formatted_output FROM injections
+                WHERE injection_id=? AND session_id=? AND total_chunks > 0
+                AND NOT EXISTS (SELECT 1 FROM feedback WHERE injection_id=?)
+            """, (injection, session, injection)).fetchone()
+            if not row:
+                return False
+            stamp, output = row
+    else:
+        detail = remote_detail(source, injection)
+        if (not detail or detail.get("session_id") != session
+                or detail.get("injection_id") != injection or detail.get("feedback") != []
+                or type(detail.get("total_chunks")) is not int or detail["total_chunks"] <= 0):
+            return False
+        stamp, output = detail["timestamp"], detail["formatted_output"]
+    if not stamp.endswith("Z") or header_id(output) != injection:
+        return False
+    created = datetime.fromisoformat(stamp[:-1] + "+00:00").timestamp()
+    return 0 <= time.time() - created <= TTL
+
+
+def stop(event, session):
+    row = take(session)
+    source = backend()
+    if (not row or not source or event.get("stop_hook_active") is not False
+            or os.getenv("BOBBIN_FEEDBACK_ALLOWED_SESSION") != session):
+        return
+    injection, origin, created = row
+    if (not re.fullmatch(ID, injection) or origin != digest(source)
+            or not 0 <= time.time() - created <= TTL
+            or not unrated(source, injection, session)):
+        return
+    reason = (
+        f"Only if Bobbin feedback_submit is available and permitted and you can judge "
+        f"this session's still-unrated injection_id={injection}, call it once based on "
+        "actual utility. Choose rating useful (helped), noise (irrelevant), or harmful "
+        "(misled). For irrelevant, misleading or missing results give a concrete ranking "
+        "improvement in reason (<=240 chars). No prompts, paths, secrets or quotes. "
+        "Never guess, retry or ask for access. Otherwise skip and finish."
+    )
+    print(json.dumps({"decision": "block", "reason": reason}))
+
+
+def main():
+    raw = sys.stdin.buffer.read()
+    mode = sys.argv[1]
+    try:
+        event = json.loads(raw)
+        session = event.get("session_id")
+        if not isinstance(session, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,256}", session):
+            session = None
+    except (ValueError, AttributeError):
+        session = None
+
+    if mode == "inject":
+        token = None
+        if session and event.get("hook_event_name") == "UserPromptSubmit":
+            try:
+                token = turn_marker(session, start=True)
+            except (OSError, ValueError):
+                pass  # Feedback state must never prevent normal injection.
+        result = subprocess.run(["bobbin", "hook", "inject-context", "--budget", "60"],
+                                input=raw, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        sys.stdout.buffer.write(result.stdout)
+        sys.stdout.buffer.flush()
+        if token is not None:
+            record(session, header_id(result.stdout.decode()) if result.returncode == 0 else None,
+                   token)
+    elif mode == "stop" and session and event.get("hook_event_name") == "Stop":
+        stop(event, session)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        # A failed check must neither block completion nor leak input in diagnostics.
+        pass
