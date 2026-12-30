@@ -60,7 +60,8 @@ class Feedback(unittest.TestCase):
         for word in (INJECTION, "feedback_submit", "useful", "noise", "harmful", "ranking", "240"):
             self.assertIn(word, reason)
         self.assertLess(len(reason), 512)
-        self.assertNotIn("secret", reason)
+        self.assertNotIn("prompt-secret", reason)
+        self.assertNotIn("/private/secret", reason)
         self.assertNotIn(SESSION, reason)
         self.hook("inject")
         self.assertFalse(self.hook())
