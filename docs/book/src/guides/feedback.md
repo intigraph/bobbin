@@ -173,8 +173,9 @@ feedback itself. No change to the default install or to Quipu capture is needed.
 2. Select exactly one backend in the trusted hook environment. For local
    Bobbin set `BOBBIN_FEEDBACK_DB` to the absolute path of the same
    `.bobbin/feedback.db` used by the injector and MCP server. For remote
-   Bobbin explicitly set `BOBBIN_SERVER` to the matching HTTPS base URL
-   (HTTP only on loopback). Stop reads `GET /injections/{id}` without
+   Bobbin explicitly set `BOBBIN_SERVER` to the matching base URL.
+   Use HTTPS. The hook also accepts HTTP for `localhost`, `127.0.0.1`
+   and `[::1]`. Stop reads `GET /injections/{id}` without
    credentials or redirects. An inaccessible record or response over
    512 KiB yields silence. A server in config alone is insufficient.
 3. Only use a harness that supplies `hook_event_name`, `session_id`,
