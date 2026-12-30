@@ -192,9 +192,10 @@ eligible. Both receipt and matching stored injection must be at most 30
 minutes old, with the same session, backend and ID and no existing feedback.
 Memory-only output, ambiguous headers, errors and recursive Stops are skipped.
 The private `~/.bobbin-feedback-v1/requests.sqlite` stores hashed session
-and backend identifiers, injection IDs, timestamps and pending flags.
-Expired rows are pruned on prompts. Stop atomically consumes the receipt
-before lookup, so even a failed check spends the opportunity across restarts.
+and backend identifiers, injection IDs, timestamps and random turn numbers.
+Each prompt replaces the session's private `.turn` file before starting Bobbin.
+Stop removes that file before reading the matching receipt, so even a failed
+lookup spends the opportunity across restarts. Prompts prune expired rows.
 
 The agent should call `feedback_submit` once with the shown `injection_id`
 and a rating based on observed utility. Choose `useful` for help, `noise`

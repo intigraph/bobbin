@@ -5,6 +5,7 @@ from pathlib import Path
 import runpy
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -81,6 +82,26 @@ class Feedback(unittest.TestCase):
         self.env["BOBBIN_FEEDBACK_ALLOWED_SESSION"] = SESSION
         self.assertFalse(self.hook())
 
+    def test_permission_lost_with_busy_ledger(self):
+        self.hook("inject")
+        lock = sqlite3.connect(self.home / ".bobbin-feedback-v1/requests.sqlite")
+        self.addCleanup(lock.close)
+        lock.execute("BEGIN IMMEDIATE")
+        del self.env["BOBBIN_FEEDBACK_ALLOWED_SESSION"]
+        self.assertFalse(self.hook())
+        lock.rollback()
+        self.env["BOBBIN_FEEDBACK_ALLOWED_SESSION"] = SESSION
+        self.assertFalse(self.hook())
+
+    def test_unreadable_ledger_consumes_turn(self):
+        self.hook("inject")
+        lock = sqlite3.connect(self.home / ".bobbin-feedback-v1/requests.sqlite")
+        self.addCleanup(lock.close)
+        lock.execute("BEGIN EXCLUSIVE")
+        self.assertFalse(self.hook())
+        lock.rollback()
+        self.assertFalse(self.hook())
+
     def test_rated(self):
         self.hook("inject")
         self.db.execute("INSERT INTO feedback VALUES (?)", (INJECTION,))
@@ -100,6 +121,14 @@ class Feedback(unittest.TestCase):
         self.hook("inject")
         self.env["OUTPUT"] = "quoted [injection_id: inj-deadbeef]"
         self.hook("inject")
+        self.assertFalse(self.hook())
+
+    def test_no_carryover_on_launch_error(self):
+        self.hook("inject")
+        (self.home / "bobbin").unlink()
+        self.env["PATH"] = str(self.home)
+        (self.home / "python3").symlink_to(sys.executable)
+        self.assertFalse(self.hook("inject"))
         self.assertFalse(self.hook())
 
     def test_headers(self):

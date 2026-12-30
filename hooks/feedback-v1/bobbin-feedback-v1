@@ -1,12 +1,14 @@
 #!/usr/bin/env -S python3 -I
 """Opt-in companion to Bobbin's prompt hook. Never submits a rating."""
 
+import fcntl
 import hashlib
 import http.client
 import json
 import os
 from pathlib import Path
 import re
+import secrets
 import sqlite3
 import stat
 import subprocess
@@ -54,39 +56,59 @@ def backend():
     return None
 
 
-def ledger():
+def state_dir():
     root = Path.home() / ".bobbin-feedback-v1"
     root.mkdir(mode=0o700, exist_ok=True)
     info = root.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise ValueError("unsafe state directory")
-    db = sqlite3.connect(root / "requests.sqlite", timeout=0.25)
+    return root
+
+
+def turn_marker(session, *, start):
+    # Serialize only marker operations. A busy ledger must never prevent a
+    # new prompt or Stop from spending the previous opportunity.
+    root = state_dir()
+    marker = root / (digest(session) + ".turn")
+    directory = os.open(root, os.O_DIRECTORY)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        if start:
+            marker.unlink(missing_ok=True)
+            token = secrets.randbelow(2**63 - 2) + 2  # Exclude legacy flags 0 and 1.
+            with marker.open("x") as stream:
+                stream.write(str(token))
+            return token
+        with marker.open() as stream:
+            marker.unlink()
+            return int(stream.read())
+    finally:
+        os.close(directory)
+
+
+def ledger():
+    db = sqlite3.connect(state_dir() / "requests.sqlite", timeout=0.25)
     db.execute("""CREATE TABLE IF NOT EXISTS receipts (
         session TEXT, injection TEXT, source TEXT, created REAL, pending INTEGER,
         PRIMARY KEY(session, injection))""")
     return db
 
 
-def record(session, injection):
+def record(session, injection, token):
     source = backend()
     with closing(ledger()) as db, db:
         now = time.time()
         db.execute("DELETE FROM receipts WHERE created < ?", (now - TTL,))
-        db.execute("UPDATE receipts SET pending=0 WHERE session=?", (digest(session),))
         if injection and source and os.getenv("BOBBIN_FEEDBACK_ALLOWED_SESSION") == session:
-            db.execute("INSERT OR IGNORE INTO receipts VALUES (?,?,?,?,1)",
-                       (digest(session), injection, digest(source), now))
+            db.execute("INSERT OR IGNORE INTO receipts VALUES (?,?,?,?,?)",
+                       (digest(session), injection, digest(source), now, token))
 
 
 def take(session):
-    # Commit consumption before any lookup or output, even on a later denial.
-    with closing(ledger()) as db, db:
-        db.execute("BEGIN IMMEDIATE")
-        key = (digest(session),)
-        row = db.execute("SELECT injection, source, created FROM receipts "
-                         "WHERE session=? AND pending=1", key).fetchone()
-        db.execute("UPDATE receipts SET pending=0 WHERE session=?", key)
-        return row
+    token = turn_marker(session, start=False)
+    with closing(ledger()) as db:
+        return db.execute("SELECT injection, source, created FROM receipts "
+                          "WHERE session=? AND pending=?", (digest(session), token)).fetchone()
 
 
 def remote_detail(source, injection):
@@ -159,18 +181,29 @@ def stop(event, session):
 def main():
     raw = sys.stdin.buffer.read()
     mode = sys.argv[1]
+    try:
+        event = json.loads(raw)
+        session = event.get("session_id")
+        if not isinstance(session, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,256}", session):
+            session = None
+    except (ValueError, AttributeError):
+        session = None
+
     if mode == "inject":
+        token = None
+        if session and event.get("hook_event_name") == "UserPromptSubmit":
+            try:
+                token = turn_marker(session, start=True)
+            except (OSError, ValueError):
+                pass  # Feedback state must never prevent normal injection.
         result = subprocess.run(["bobbin", "hook", "inject-context", "--budget", "60"],
                                 input=raw, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         sys.stdout.buffer.write(result.stdout)
         sys.stdout.buffer.flush()
-    event = json.loads(raw)
-    session = event.get("session_id")
-    if not isinstance(session, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,256}", session):
-        return
-    if mode == "inject" and event.get("hook_event_name") == "UserPromptSubmit":
-        record(session, header_id(result.stdout.decode()) if result.returncode == 0 else None)
-    elif mode == "stop" and event.get("hook_event_name") == "Stop":
+        if token is not None:
+            record(session, header_id(result.stdout.decode()) if result.returncode == 0 else None,
+                   token)
+    elif mode == "stop" and session and event.get("hook_event_name") == "Stop":
         stop(event, session)
 
 
