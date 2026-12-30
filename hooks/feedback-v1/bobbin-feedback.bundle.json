@@ -1,0 +1,19 @@
+{
+  "schema": "st.hook-bundle/1",
+  "name": "bobbin-feedback",
+  "version": "1.0.0",
+  "owner": "bobbin",
+  "roles": ["*"],
+  "hooks": [
+    {
+      "event": "UserPromptSubmit",
+      "command": "bobbin-feedback-v1 inject",
+      "timeout": 10
+    },
+    {
+      "event": "Stop",
+      "command": "bobbin-feedback-v1 stop",
+      "timeout": 4
+    }
+  ]
+}

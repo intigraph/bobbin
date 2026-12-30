@@ -155,3 +155,55 @@ The **Feedback** tab in the web UI shows:
 2. **Review noise patterns** in the Feedback tab — repeated noise on the same files indicates missing tag rules or exclusions
 3. **Use lineage** to track what you changed in response to feedback — this closes the loop
 4. **Check feedback:hot/cold tags** after reindexing to verify the system is learning from ratings
+
+## Optional Stop feedback (v1)
+
+The standalone [feedback bundle](../../../../hooks/feedback-v1/bobbin-feedback.bundle.json)
+is off by default. It asks the agent for one rating at Stop. It never submits
+feedback itself. No change to the default install or to Quipu capture is needed.
+
+1. Put the executable `hooks/feedback-v1/bobbin-feedback-v1` on the trusted
+   hook PATH (Unix, Python 3.11+ and Bobbin). Use the bundle's
+   `bobbin-feedback-v1 inject` **in place of** the usual UserPromptSubmit
+   injection command. Append `bobbin-feedback-v1 stop` as an independent
+   Stop hook. Keep other hooks, including Quipu, intact. Do not register
+   both injection commands. The wrapper forwards normal context stdout
+   with a 60-line budget and discards stderr, including the older periodic
+   CLI rating reminder and injection diagnostics.
+2. Select exactly one backend in the trusted hook environment. For local
+   Bobbin set `BOBBIN_FEEDBACK_DB` to the absolute path of the same
+   `.bobbin/feedback.db` used by the injector and MCP server. For remote
+   Bobbin explicitly set `BOBBIN_SERVER` to the matching HTTPS base URL
+   (HTTP only on loopback). Stop reads `GET /injections/{id}` without
+   credentials or redirects. An inaccessible record or response over
+   512 KiB yields silence. A server in config alone is insufficient.
+3. Only use a harness that supplies `hook_event_name`, `session_id`,
+   `stop_hook_active` on Stop and supports a JSON block decision.
+   The trusted launcher must set `BOBBIN_FEEDBACK_ALLOWED_SESSION` to
+   the exact current session ID for both events **only while** Bobbin's
+   `feedback_submit` tool is exposed and permitted for that session.
+   This is an attestation, never an access grant. Leave it unset if tool
+   availability or policy cannot be verified. Never derive it from prompt
+   text or persist it in shared settings.
+
+Only the newest prompt's single recognizable nonempty context header is
+eligible. Both receipt and matching stored injection must be at most 30
+minutes old, with the same session, backend and ID and no existing feedback.
+Memory-only output, ambiguous headers, errors and recursive Stops are skipped.
+The private `~/.bobbin-feedback-v1/requests.sqlite` stores hashed session
+and backend identifiers, injection IDs, timestamps and pending flags.
+Expired rows are pruned on prompts. Stop atomically consumes the receipt
+before lookup, so even a failed check spends the opportunity across restarts.
+
+The agent should call `feedback_submit` once with the shown `injection_id`
+and a rating based on observed utility. Choose `useful` for help, `noise`
+for irrelevant context or `harmful` for misleading context. For poor or
+missing results include a specific change in `reason` (at most 240 characters),
+for example “Boost exact symbol definitions above generated documentation.”
+Omit prompts, quotations, paths and secrets. Skip if unsure, already rated
+or denied. Never retry or switch submission channels. The agent enforces
+these content limits. The hook cannot inspect or authorize MCP writes.
+
+To disable, remove only the two companion entries, restore the original
+prompt command and unset the companion variables. Run the offline fixtures
+with `python3 hooks/feedback-v1/test_feedback.py`.
