@@ -784,7 +784,7 @@ dependencies = [
 
 [[package]]
 name = "bobbin-ai"
-version = "0.38.1"
+version = "0.39.2"
 dependencies = [
  "anyhow",
  "arrow",
@@ -812,6 +812,7 @@ dependencies = [
  "ndarray 0.17.2",
  "notify",
  "ort",
+ "oxiri",
  "pdf-extract",
  "predicates",
  "pulldown-cmark",

@@ -220,6 +220,7 @@ async fn test_insert_and_count() {
 
     let mut store = VectorStore::open(&path).await.unwrap();
 
+    assert!(!store.has_chunks().await.unwrap());
     let chunks = vec![
         sample_chunk("chunk1", "main"),
         sample_chunk("chunk2", "helper"),
@@ -239,6 +240,7 @@ async fn test_insert_and_count() {
         .unwrap();
 
     assert_eq!(store.count().await.unwrap(), 2);
+    assert!(store.has_chunks().await.unwrap());
 }
 
 #[tokio::test]
@@ -375,6 +377,22 @@ async fn test_delete_by_file() {
         0,
         "right-repo delete removed it"
     );
+    assert!(store.table.is_some());
+    assert!(!store.has_chunks().await.unwrap());
+
+    store
+        .insert(
+            &chunks[1..],
+            &embeddings[1..],
+            &no_contexts(1),
+            "default",
+            "abc123",
+            "1234567890",
+        )
+        .await
+        .unwrap();
+    assert_eq!(store.count().await.unwrap(), 1);
+    assert!(store.has_chunks().await.unwrap());
 }
 
 #[tokio::test]
@@ -1683,7 +1701,7 @@ async fn test_get_chunk_embedding() {
         .unwrap();
 
     // Retrieve the stored embedding
-    let retrieved = store.get_chunk_embedding("chunk1").await.unwrap();
+    let retrieved = store.get_chunk_embedding("chunk1", None).await.unwrap();
     assert!(retrieved.is_some());
     let retrieved = retrieved.unwrap();
     assert_eq!(retrieved.len(), 384);
@@ -1694,7 +1712,10 @@ async fn test_get_chunk_embedding() {
     }
 
     // Non-existent chunk returns None
-    let missing = store.get_chunk_embedding("nonexistent").await.unwrap();
+    let missing = store
+        .get_chunk_embedding("nonexistent", None)
+        .await
+        .unwrap();
     assert!(missing.is_none());
 }
 

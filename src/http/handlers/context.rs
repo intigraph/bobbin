@@ -75,11 +75,7 @@ pub(super) async fn context(
     let start = std::time::Instant::now();
     let vector_store = open_vector_store(&state).await.map_err(internal_error)?;
 
-    let stats = vector_store
-        .get_stats(None)
-        .await
-        .map_err(|e| internal_error(e.into()))?;
-    if stats.total_chunks == 0 {
+    if !vector_store.has_chunks().await.map_err(internal_error)? {
         return Ok(Json(ContextResponse {
             query: params.q,
             budget: ContextBudgetInfo {
@@ -189,6 +185,7 @@ pub(super) async fn context(
         // built repo-relative (the seed-IRI path-keying fix) — else every seed misses.
         ppr_weight: state.config.search.ppr_weight,
         repo_root: Some(state.repo_root.clone()),
+        access: super::resolve_filter(&state, params.role.as_deref()),
         ..ContextConfig::default()
     };
 
@@ -217,10 +214,6 @@ pub(super) async fn context(
         .await
         .map_err(internal_error)?;
 
-    // Apply role-based access filtering
-    let access = super::resolve_filter(&state, params.role.as_deref());
-    bundle.files.retain(|f| access.is_path_allowed(&f.path));
-
     // Apply group filtering (narrow to repos in the named group)
     if let Some(ref group_name) = params.group {
         let group_repos = state.config.resolve_group(group_name).ok_or_else(|| {
@@ -244,8 +237,8 @@ pub(super) async fn context(
             }
         })?;
         bundle.files.retain(|f| {
-            let repo = RepoFilter::repo_from_path(&f.path);
-            group_repos.iter().any(|g| g == repo)
+            RepoFilter::owner(f.repo.as_deref(), &f.path)
+                .is_some_and(|owner| group_repos.iter().any(|g| g == owner))
         });
     }
 

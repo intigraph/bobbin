@@ -94,11 +94,7 @@ pub(super) async fn grep(
 
     let vector_store = open_vector_store(&state).await.map_err(internal_error)?;
 
-    let stats = vector_store
-        .get_stats(None)
-        .await
-        .map_err(|e| internal_error(e.into()))?;
-    if stats.total_chunks == 0 {
+    if !vector_store.has_chunks().await.map_err(internal_error)? {
         return Ok(Json(GrepResponse {
             pattern: params.pattern,
             count: 0,
@@ -152,7 +148,7 @@ pub(super) async fn grep(
 
     // Apply role-based access filtering
     let access = super::resolve_filter(&state, params.role.as_deref());
-    let results = access.filter_vec_by_path(results, |r| &r.chunk.file_path);
+    let results = access.filter_results(results);
 
     let filtered: Vec<crate::types::SearchResult> = results
         .into_iter()

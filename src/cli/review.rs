@@ -161,6 +161,7 @@ pub async fn run(args: ReviewArgs, output: OutputConfig) -> Result<()> {
         max_bridged_files: 3,
         max_bridged_chunks_per_file: 2,
         repo_path_prefix: config.server.repo_path_prefix.clone(),
+        access: RepoFilter::from_config(&config.access, &output.role),
         ..ContextConfig::default()
     };
 
@@ -169,16 +170,10 @@ pub async fn run(args: ReviewArgs, output: OutputConfig) -> Result<()> {
 
     let mut assembler =
         ContextAssembler::new(embedder, vector_store, metadata_store, context_config);
-    let mut bundle = assembler
+    let bundle = assembler
         .assemble_from_seeds(&diff_description, seeds, args.repo.as_deref())
         .await
         .context("Context assembly failed")?;
-
-    // Apply role-based access filtering
-    let access_filter = RepoFilter::from_config(&config.access, &output.role);
-    bundle
-        .files
-        .retain(|f| access_filter.is_allowed(RepoFilter::repo_from_path(&f.path)));
 
     if output.json {
         print_json_output(&bundle, &diff_files)?;

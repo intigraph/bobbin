@@ -14,7 +14,38 @@ Bobbin supports role-based access control to restrict which repos and file paths
 
 Filtering happens **post-search, pre-response**: the search engine runs against the full index, then results from denied repos/paths are stripped. This keeps relevance ranking intact while enforcing access boundaries.
 
-All commands that return repo-scoped results are filtered: `search`, `grep`, `context`, `related`, `refs`, `similar`, `hotspots`, `impact`, `review`, and `hook inject`. The same filtering applies to HTTP API endpoints.
+Role rules cover these surfaces:
+
+- **CLI**: `search`, `grep`, `context`, `similar`, `impact`, `review`, and rows from other repositories in `related`.
+- **Hooks**: the code added to a prompt (`hook inject-context`), and searches started by saved queries and reaction rules.
+- **HTTP**: `/search`, `/grep`, `/context`, `/similar`, `/refs`, `/symbols`, `/impact`, `/review`, `/related`, `/deps`, `/hotspots`, `/history`, `/repos`, and `/repos/{name}/files`.
+
+### Where role rules do not apply
+
+The surfaces below return results **without a role check**. Do not rely on role rules to hide a repository from someone who can use them. Keep that repository out of the index instead.
+
+- **CLI `refs`**: `find`, `symbols`, and `callees`.
+- **CLI `hotspots`**: every matching file in the checkout is listed.
+- **CLI `related`**: rows from the same repository. They are shown without a repository name.
+- **Other CLI commands that read the index or git history**, such as `deps`, `history`, and `log`.
+- **Prompt hook** (`hook inject-context`): the names of co-changing files it suggests when every match was already shown in the session.
+- **Tool-result hook** (`hook post-tool-use`): semantic matches, co-changing files, symbol references, and the functions those symbols call.
+- **Error hook** (`hook post-tool-use-failure`): code from files named in the error, code from their co-changing files, and the semantic search used when no file matches. With a remote server, only that last search is sent with your role.
+- **Compaction hook** (`hook session-context`): symbols and co-changing files for recently changed files.
+- **HTTP**: `/chunk/{id}`, `/read`, `/beads`, `/archive/*`, and `/injections/{id}`, which returns the stored text of an earlier injection.
+- **MCP tools**: all of them, except for rows from other repositories in `related`.
+
+For contributors: `ContextConfig.access` defaults to a filter that allows everything. Code that builds a context without setting this field gets unfiltered results and no warning.
+
+### Which repository a result belongs to
+
+Rules match the repository recorded when a file was indexed (`bobbin index --repo`, or the name of the source directory), not a name guessed from the path. Indexed paths are relative to their repository, so `src/lib.rs` can exist in several of them, and the first folder of a path is not a repository name.
+
+- **Issues** belong to the project in their key: `beads:<project>:<id>`.
+- **Paths without a recorded repository** (co-change and import relations) are looked up in the index. If several repositories hold the path, all of them must be allowed.
+- **Unknown owner**: the result is shown only to roles that no repository rule restricts. If results disappear for this reason, index the source again.
+
+`deny_paths` patterns match the path relative to its repository, first folder included.
 
 ## Role Resolution
 

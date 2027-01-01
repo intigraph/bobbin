@@ -124,6 +124,7 @@ pub(super) async fn metrics(State(state): State<Arc<AppState>>) -> impl IntoResp
     out.push_str("# TYPE bobbin_up gauge\n");
     out.push_str("bobbin_up 1\n");
     out.push_str(&crate::operational_metrics::render_fts_metrics());
+    out.push_str(&crate::process_metrics::render_memory_metrics());
     // FTS coverage (aegis-4h7zw8): unindexed rows are text-scanned on every
     // keyword/hybrid query, so this is the gauge for that per-query cost.
     let coverage = store.fts_coverage().await;

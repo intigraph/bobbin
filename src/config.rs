@@ -46,24 +46,9 @@ pub struct Config {
     pub quipu_push_inferred: bool,
 }
 
-/// Configuration for remote server (thin-client mode)
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(default)]
-pub struct ServerConfig {
-    /// Remote bobbin HTTP server URL (e.g. "http://search.example")
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub url: Option<String>,
-    /// Bind address for `bobbin serve --http` (default: "0.0.0.0").
-    /// Use "127.0.0.1" to restrict to localhost.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub bind_address: Option<String>,
-    /// Filesystem prefix for indexed repos on the server.
-    /// Used to normalize absolute paths in search results back to
-    /// repo-relative paths (e.g., "/var/lib/bobbin/repos/").
-    /// If unset, absolute paths are returned as-is.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub repo_path_prefix: Option<String>,
-}
+#[path = "config_server.rs"]
+mod server;
+pub use server::ServerConfig;
 
 /// Global configuration loaded from ~/.config/bobbin/config.toml.
 ///

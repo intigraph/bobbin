@@ -110,7 +110,8 @@ pub async fn run(args: ImpactArgs, output: OutputConfig) -> Result<()> {
     let mut embedder = Embedder::from_config(&config.embedding, &model_dir)?;
 
     let mut backend =
-        IndexBackend::with_impact(&mut vector_store, &mut metadata_store, &mut embedder);
+        IndexBackend::with_impact(&mut vector_store, &mut metadata_store, &mut embedder)
+            .with_access(RepoFilter::from_config(&config.access, &output.role));
     let results = backend
         .impact(
             &args.target,
@@ -119,13 +120,6 @@ pub async fn run(args: ImpactArgs, output: OutputConfig) -> Result<()> {
             args.repo.as_deref(),
         )
         .await?;
-
-    // Apply role-based access filtering
-    let access_filter = RepoFilter::from_config(&config.access, &output.role);
-    let results: Vec<_> = results
-        .into_iter()
-        .filter(|r| access_filter.is_allowed(RepoFilter::repo_from_path(&r.path)))
-        .collect();
 
     if output.json {
         let entries: Vec<ImpactEntry> = results

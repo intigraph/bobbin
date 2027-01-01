@@ -26,8 +26,10 @@ release finishes. Only the exact repository variable
 `TRUSTED_REPOSITORY_SHARE_ENABLED=true` admits the bounded public readback.
 Unset, empty or `false` reports `NOT_ADMITTED` without downloading or waiting;
 malformed values fail. This is not a verified pendant or a publication success.
-When admitted, absent assets still exhaust the bounded wait and fail, and the
-archive, checksum and exact source/tag provenance checks remain mandatory.
+When admitted, absent assets still exhaust the bounded wait and fail. The wait is
+three hours because the trusted producer builds admitted repositories one after
+another, so a release can queue behind other builds. The archive, checksum and
+exact source/tag provenance checks remain mandatory.
 
 The variable attests an independently configured trusted producer; it does not
 enable one. Keep it unset until the reviewed producer configuration and pins

@@ -254,6 +254,22 @@ class Publication(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertEqual(pauses, [30])
 
+    def test_default_wait_covers_serial_producer_queue_within_job_timeout(self):
+        waited = []
+
+        def absent(args, **kwargs):
+            return subprocess.CompletedProcess(args, 1)
+
+        with self.assertRaisesRegex(ValueError, "bounded"):
+            verifier.wait("v1.2.3", self.revision, pause=waited.append, run=absent, admitted=True)
+        # Longest queue behind other repositories plus this repository's build.
+        self.assertGreaterEqual(sum(waited), 145 * 60)
+        workflow = (ROOT.parent / ".github/workflows/release.yml").read_text()
+        job = workflow.split("  repository-pendant:\n", 1)[1]
+        timeout = int(job.split("timeout-minutes: ", 1)[1].split("\n", 1)[0])
+        # Allow two seconds per read; the bounded failure must precede the job timeout.
+        self.assertGreater(timeout * 60, sum(waited) + 2 * (len(waited) + 1))
+
     def test_unadmitted_release_makes_no_read_or_wait(self):
         def forbidden(*args, **kwargs):
             self.fail("unadmitted release attempted a read or pause")

@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 
 use crate::config::Config;
+use crate::forge::build_source_url;
 use crate::storage::VectorStore;
 
 use super::AppState;
@@ -21,62 +22,6 @@ use super::AppState;
 // ---------------------------------------------------------------------------
 // Source URL resolution (called at startup from http/mod.rs)
 // ---------------------------------------------------------------------------
-
-/// Known forge types with their URL patterns for file browsing.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum ForgeType {
-    GitHub,
-    GitLab,
-    Forgejo, // also covers Gitea
-    Bitbucket,
-}
-
-impl ForgeType {
-    /// Returns the URL template suffix for browsing a file at a line.
-    /// Template uses `{path}` and `{line}` placeholders.
-    fn file_template(&self) -> &'static str {
-        match self {
-            ForgeType::GitHub => "/blob/main/{path}#L{line}",
-            ForgeType::GitLab => "/-/blob/main/{path}#L{line}",
-            ForgeType::Forgejo => "/src/branch/main/{path}#L{line}",
-            ForgeType::Bitbucket => "/src/main/{path}#{path}-{line}",
-        }
-    }
-}
-
-/// Detect the forge type from a hostname.
-///
-/// Uses well-known SaaS hosts plus heuristics for self-hosted instances.
-fn detect_forge(host: &str) -> ForgeType {
-    let h = host.to_lowercase();
-    if h == "github.com" || h.ends_with(".github.com") {
-        return ForgeType::GitHub;
-    }
-    if h == "gitlab.com" || h.ends_with(".gitlab.com") {
-        return ForgeType::GitLab;
-    }
-    if h == "bitbucket.org" || h.ends_with(".bitbucket.org") {
-        return ForgeType::Bitbucket;
-    }
-    // Self-hosted: check if host contains forge name hints
-    if h.contains("gitlab") {
-        return ForgeType::GitLab;
-    }
-    if h.contains("bitbucket") {
-        return ForgeType::Bitbucket;
-    }
-    // Default to Forgejo/Gitea for self-hosted (most common for homelab)
-    ForgeType::Forgejo
-}
-
-/// Extract the hostname from a web base URL.
-fn host_from_url(url: &str) -> Option<&str> {
-    let rest = url
-        .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))?;
-    // host might include port
-    Some(rest.split('/').next()?.split(':').next()?)
-}
 
 /// Extract a web base URL from a git remote URL.
 ///
@@ -102,44 +47,6 @@ fn web_base_from_remote(remote: &str) -> Option<String> {
     }
 
     None
-}
-
-/// Build a full file-browse URL template from a base URL.
-///
-/// If `remote_template` is configured, uses it. Otherwise auto-detects the
-/// forge type from the host and applies the correct URL pattern.
-/// `forge_overrides` lets users override detection for specific hosts.
-fn build_source_url(
-    base: &str,
-    remote_template: &str,
-    repo_name: &str,
-    forge_overrides: &std::collections::HashMap<String, String>,
-) -> String {
-    if !remote_template.is_empty() {
-        return remote_template
-            .replace("{remote_base}", base)
-            .replace("{repo}", repo_name);
-    }
-
-    // Auto-detect forge type from the base URL host
-    let forge = host_from_url(base)
-        .map(|host| {
-            // Check user overrides first
-            if let Some(override_type) = forge_overrides.get(host) {
-                match override_type.to_lowercase().as_str() {
-                    "github" => ForgeType::GitHub,
-                    "gitlab" => ForgeType::GitLab,
-                    "forgejo" | "gitea" => ForgeType::Forgejo,
-                    "bitbucket" => ForgeType::Bitbucket,
-                    _ => detect_forge(host),
-                }
-            } else {
-                detect_forge(host)
-            }
-        })
-        .unwrap_or(ForgeType::Forgejo);
-
-    format!("{}{}", base.trim_end_matches('/'), forge.file_template())
 }
 
 /// Auto-detect source URLs from git remotes for all indexed repos,
@@ -304,36 +211,40 @@ pub(super) async fn webhook_push(
         .into_response();
     }
 
-    // Pull latest changes
-    let pull_result = std::process::Command::new("git")
-        .args(["-C", &repo_dir.to_string_lossy(), "pull", "--ff-only"])
-        .output();
-
-    match pull_result {
-        Ok(output) if output.status.success() => {
-            tracing::info!(repo = short_repo, "Git pull succeeded");
+    let start_worker = match state.index_queue.enqueue(short_repo.clone()) {
+        Ok(start) => start,
+        Err(error) => {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(WebhookResponse {
+                    status: "busy".into(),
+                    message: error.to_string(),
+                }),
+            )
+                .into_response();
         }
-        Ok(output) => {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            tracing::warn!(repo = short_repo, error = %stderr, "Git pull failed");
-        }
-        Err(e) => {
-            tracing::warn!(repo = short_repo, error = %e, "Failed to run git pull");
-        }
+    };
+    if start_worker {
+        tokio::spawn(async move {
+            while let Some(repo) = state.index_queue.next() {
+                let source_dir = state.repo_root.join("repos").join(&repo);
+                let result = async {
+                    crate::http::git_pull::pull(&source_dir).await?;
+                    run_incremental_index(
+                        state.repo_root.clone(),
+                        state.config.clone(),
+                        &source_dir,
+                        &repo,
+                    )
+                    .await
+                }
+                .await;
+                if let Err(error) = result {
+                    tracing::error!(repo, %error, "Background re-index failed");
+                }
+            }
+        });
     }
-
-    // Queue background re-index
-    let repo_root = state.repo_root.clone();
-    let config = state.config.clone();
-    let source_dir = repo_dir.clone();
-    let repo_tag = short_repo.clone();
-    tokio::spawn(async move {
-        if let Err(e) = run_incremental_index(repo_root, config, &source_dir, &repo_tag).await {
-            tracing::error!(repo = short_repo, error = %e, "Background re-index failed");
-        } else {
-            tracing::info!("Background re-index completed for {}", short_repo);
-        }
-    });
 
     Json(WebhookResponse {
         status: "accepted".to_string(),
@@ -360,7 +271,7 @@ async fn run_incremental_index(
     let mut vector_store = VectorStore::open(&lance_path).await?;
 
     let model_dir = Config::model_cache_dir()?;
-    let embedder = Embedder::load(&model_dir, &config.embedding.model)?;
+    let embedder = Embedder::cached_from_config(&config.embedding, &model_dir).await?;
     let mut parser = Parser::new()?.with_chunking(
         config.index.chunk_size,
         config.index.chunk_overlap,
@@ -368,8 +279,8 @@ async fn run_incremental_index(
     );
 
     // Collect files
-    let mut walker = WalkBuilder::new(source_dir);
-    walker.hidden(true).git_ignore(config.index.use_gitignore);
+    let source_dir = source_dir.to_path_buf();
+    let use_gitignore = config.index.use_gitignore;
 
     let include_globs: Vec<glob::Pattern> = config
         .index
@@ -384,35 +295,46 @@ async fn run_incremental_index(
         .filter_map(|p| glob::Pattern::new(p).ok())
         .collect();
 
-    let mut files_to_index = Vec::new();
-    for entry in walker.build().flatten() {
-        if !entry.file_type().is_some_and(|ft| ft.is_file()) {
-            continue;
-        }
-        let path = entry.path();
-        let rel_path = path
-            .strip_prefix(source_dir)
-            .unwrap_or(path)
-            .to_string_lossy()
-            .to_string();
-
-        let matches_include =
-            include_globs.is_empty() || include_globs.iter().any(|g| g.matches(&rel_path));
-        let matches_exclude = exclude_globs.iter().any(|g| g.matches(&rel_path));
-
-        if matches_include && !matches_exclude {
-            let content = match std::fs::read_to_string(path) {
-                Ok(c) => c,
-                Err(_) => continue,
-            };
-            let hash = format!("{:x}", Sha256::digest(content.as_bytes()));
-            let needs = vector_store
-                .needs_reindex(&rel_path, &hash, Some(repo_name))
-                .await
-                .unwrap_or(true);
-            if needs {
-                files_to_index.push((rel_path, content, hash));
+    let index_source = source_dir.clone();
+    let candidates = crate::serving::blocking(move || {
+        let mut walker = WalkBuilder::new(&source_dir);
+        walker.hidden(true).git_ignore(use_gitignore);
+        let mut candidates = Vec::new();
+        for entry in walker.build().flatten() {
+            if !entry.file_type().is_some_and(|ft| ft.is_file()) {
+                continue;
             }
+            let path = entry.path();
+            let rel_path = path
+                .strip_prefix(&source_dir)
+                .unwrap_or(path)
+                .to_string_lossy()
+                .to_string();
+
+            let matches_include =
+                include_globs.is_empty() || include_globs.iter().any(|g| g.matches(&rel_path));
+            let matches_exclude = exclude_globs.iter().any(|g| g.matches(&rel_path));
+
+            if matches_include && !matches_exclude {
+                let content = match std::fs::read_to_string(path) {
+                    Ok(c) => c,
+                    Err(_) => continue,
+                };
+                let hash = format!("{:x}", Sha256::digest(content.as_bytes()));
+                candidates.push((rel_path, hash));
+            }
+        }
+        Ok(candidates)
+    })
+    .await?;
+    let mut files_to_index = Vec::new();
+    for (path, hash) in candidates {
+        if vector_store
+            .needs_reindex(&path, &hash, Some(repo_name))
+            .await
+            .unwrap_or(true)
+        {
+            files_to_index.push(path);
         }
     }
 
@@ -421,8 +343,20 @@ async fn run_incremental_index(
         files_to_index.len()
     );
 
-    for (rel_path, content, hash) in &files_to_index {
-        let chunks = match parser.parse_file(Path::new(rel_path), content) {
+    for rel_path in &files_to_index {
+        let path = rel_path.clone();
+        let source = index_source.clone();
+        let (returned_parser, parsed) = crate::serving::blocking(move || {
+            let parsed = (|| -> anyhow::Result<_> {
+                let text = std::fs::read_to_string(source.join(&path))?;
+                let hash = format!("{:x}", Sha256::digest(text.as_bytes()));
+                Ok((parser.parse_file(Path::new(&path), &text)?, hash))
+            })();
+            Ok((parser, parsed))
+        })
+        .await?;
+        parser = returned_parser;
+        let (chunks, hash) = match parsed {
             Ok(c) => c,
             Err(e) => {
                 tracing::warn!("Failed to parse {}: {}", rel_path, e);
@@ -433,17 +367,16 @@ async fn run_incremental_index(
             continue;
         }
 
+        let texts: Vec<&str> = chunks.iter().map(|c| c.content.as_str()).collect();
+        let embeddings = embedder.embed_batch(&texts).await?;
         vector_store
             .delete_by_file(&[rel_path.clone()], Some(repo_name))
             .await?;
-
-        let texts: Vec<&str> = chunks.iter().map(|c| c.content.as_str()).collect();
-        let embeddings = embedder.embed_batch(&texts).await?;
         let contexts: Vec<Option<String>> = vec![None; chunks.len()];
         let now = chrono::Utc::now().to_rfc3339();
 
         vector_store
-            .insert(&chunks, &embeddings, &contexts, repo_name, hash, &now)
+            .insert(&chunks, &embeddings, &contexts, repo_name, &hash, &now)
             .await?;
     }
 

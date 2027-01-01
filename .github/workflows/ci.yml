@@ -131,6 +131,11 @@ jobs:
       - name: Release asset publication contract
         run: python3 scripts/test-release-workflow-contract.py
 
+      # The apt dispatch must fail loudly and never leak its token; curl is
+      # replaced by a shell function, so this runs offline.
+      - name: Release apt dispatch control
+        run: python3 scripts/test-apt-dispatch.py
+
       - name: Release pack runtime lookup control
         run: python3 scripts/test-release-pack-runtime.py
 

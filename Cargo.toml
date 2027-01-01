@@ -2,7 +2,7 @@
 name = "bobbin-ai"
 # The package uses the unique crates.io suffix; the [[bin]] name below remains
 # `bobbin`, so user-facing commands and the project name do not change.
-version = "0.38.1"
+version = "0.39.2"
 edition = "2021"
 authors = ["Bobbin Team"]
 description = "Local-first context injection engine for AI coding agents"
@@ -94,6 +94,7 @@ thiserror = "2"
 
 # HTTP client for model downloads
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "blocking"] }
+oxiri = "0.2"
 
 # Utilities
 walkdir = "2"

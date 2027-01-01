@@ -167,11 +167,7 @@ pub(super) async fn search(
 
     let vector_store = open_vector_store(&state).await.map_err(internal_error)?;
 
-    let stats = vector_store
-        .get_stats(None)
-        .await
-        .map_err(|e| internal_error(e.into()))?;
-    if stats.total_chunks == 0 {
+    if !vector_store.has_chunks().await.map_err(internal_error)? {
         return Ok(Json(SearchResponse {
             query: params.q,
             mode: mode.to_string(),
@@ -299,7 +295,7 @@ pub(super) async fn search(
 
     // Apply role-based access filtering
     let access = super::resolve_filter(&state, params.role.as_deref());
-    let mut results = access.filter_vec_by_path(results, |r| &r.chunk.file_path);
+    let mut results = access.filter_results(results);
 
     // Apply the content-level parts of the query the store cannot express as
     // SQL: +required, -negated / NOT, and /regex/. Shared with the CLI so both

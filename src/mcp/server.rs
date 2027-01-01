@@ -446,7 +446,7 @@ impl BobbinMcpServer {
         if let Some(remote) = self.remote() {
             return remote.search(&req).await;
         }
-
+        let _permit = super::admit_query().await?;
         let limit = req.limit.unwrap_or(10);
         let mode = req.mode.as_deref().unwrap_or("hybrid");
 
@@ -468,11 +468,11 @@ impl BobbinMcpServer {
             .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
-        let stats = vector_store
-            .get_stats(None)
+        if !vector_store
+            .has_chunks()
             .await
-            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
-        if stats.total_chunks == 0 {
+            .map_err(|e| McpError::internal_error(e.to_string(), None))?
+        {
             return Ok(CallToolResult::success(vec![Content::text(
                 "No indexed content. Run `bobbin index` first.",
             )]));
@@ -511,7 +511,8 @@ impl BobbinMcpServer {
                 let model_dir = Config::model_cache_dir()
                     .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
-                let embedder = Embedder::from_config(&config.embedding, &model_dir)
+                let embedder = Embedder::cached_from_config(&config.embedding, &model_dir)
+                    .await
                     .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
                 if mode == "semantic" {
@@ -591,7 +592,7 @@ impl BobbinMcpServer {
         if let Some(remote) = self.remote() {
             return remote.grep(&req).await;
         }
-
+        let _permit = super::admit_query().await?;
         let limit = req.limit.unwrap_or(10);
         let ignore_case = req.ignore_case.unwrap_or(false);
         let use_regex = req.regex.unwrap_or(false);
@@ -624,11 +625,11 @@ impl BobbinMcpServer {
             .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
-        let stats = vector_store
-            .get_stats(None)
+        if !vector_store
+            .has_chunks()
             .await
-            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
-        if stats.total_chunks == 0 {
+            .map_err(|e| McpError::internal_error(e.to_string(), None))?
+        {
             return Ok(CallToolResult::success(vec![Content::text(
                 "No indexed content. Run `bobbin index` first.",
             )]));
@@ -752,7 +753,7 @@ impl BobbinMcpServer {
         if let Some(remote) = self.remote() {
             return remote.context(&req).await;
         }
-
+        let _permit = super::admit_query().await?;
         let config_path = Config::config_path(&self.repo_root);
         let config = Config::load(&config_path)
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
@@ -762,11 +763,11 @@ impl BobbinMcpServer {
             .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
-        let stats = vector_store
-            .get_stats(None)
+        if !vector_store
+            .has_chunks()
             .await
-            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
-        if stats.total_chunks == 0 {
+            .map_err(|e| McpError::internal_error(e.to_string(), None))?
+        {
             return Ok(CallToolResult::success(vec![Content::text(
                 "No indexed content. Run `bobbin index` first.",
             )]));
@@ -779,7 +780,8 @@ impl BobbinMcpServer {
         let model_dir =
             Config::model_cache_dir().map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
-        let embedder = Embedder::from_config(&config.embedding, &model_dir)
+        let embedder = Embedder::cached_from_config(&config.embedding, &model_dir)
+            .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
         let mut extra_filter =
@@ -1542,7 +1544,8 @@ impl BobbinMcpServer {
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
         let model_dir =
             Config::model_cache_dir().map_err(|e| McpError::internal_error(e.to_string(), None))?;
-        let mut embedder = Embedder::from_config(&config.embedding, &model_dir)
+        let mut embedder = Embedder::cached_from_config(&config.embedding, &model_dir)
+            .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
         let mut backend =
@@ -1600,7 +1603,7 @@ impl BobbinMcpServer {
         if let Some(remote) = self.remote() {
             return Err(remote.review_unavailable());
         }
-
+        let _permit = super::admit_query().await?;
         let config_path = Config::config_path(&self.repo_root);
         let config = Config::load(&config_path)
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
@@ -1610,11 +1613,11 @@ impl BobbinMcpServer {
             .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
-        let stats = vector_store
-            .get_stats(None)
+        if !vector_store
+            .has_chunks()
             .await
-            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
-        if stats.total_chunks == 0 {
+            .map_err(|e| McpError::internal_error(e.to_string(), None))?
+        {
             return Ok(CallToolResult::success(vec![Content::text(
                 "No indexed content. Run `bobbin index` first.",
             )]));
@@ -1627,7 +1630,8 @@ impl BobbinMcpServer {
         let model_dir =
             Config::model_cache_dir().map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
-        let embedder = Embedder::from_config(&config.embedding, &model_dir)
+        let embedder = Embedder::cached_from_config(&config.embedding, &model_dir)
+            .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
         // Parse diff spec from the request
@@ -1773,7 +1777,7 @@ impl BobbinMcpServer {
         if let Some(remote) = self.remote() {
             return remote.similar(&req).await;
         }
-
+        let _permit = super::admit_query().await?;
         let scan = req.scan.unwrap_or(false);
         let limit = req.limit.unwrap_or(10);
         let cross_repo = req.cross_repo.unwrap_or(false);
@@ -1787,11 +1791,11 @@ impl BobbinMcpServer {
             .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
-        let stats = vector_store
-            .get_stats(None)
+        if !vector_store
+            .has_chunks()
             .await
-            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
-        if stats.total_chunks == 0 {
+            .map_err(|e| McpError::internal_error(e.to_string(), None))?
+        {
             return Ok(CallToolResult::success(vec![Content::text(
                 "No indexed content. Run `bobbin index` first.",
             )]));
@@ -1800,7 +1804,8 @@ impl BobbinMcpServer {
         let model_dir =
             Config::model_cache_dir().map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
-        let embedder = Embedder::from_config(&config.embedding, &model_dir)
+        let embedder = Embedder::cached_from_config(&config.embedding, &model_dir)
+            .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
         let mut analyzer = SimilarityAnalyzer::new(embedder, vector_store);
@@ -1985,7 +1990,8 @@ impl BobbinMcpServer {
 
         let model_dir =
             Config::model_cache_dir().map_err(|e| McpError::internal_error(e.to_string(), None))?;
-        let embedder = Embedder::from_config(&config.embedding, &model_dir)
+        let embedder = Embedder::cached_from_config(&config.embedding, &model_dir)
+            .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
         let mut search = HybridSearch::new(embedder, vector_store, config.search.semantic_weight);
@@ -2417,7 +2423,8 @@ impl BobbinMcpServer {
 
         let model_dir =
             Config::model_cache_dir().map_err(|e| McpError::internal_error(e.to_string(), None))?;
-        let embedder = Embedder::from_config(&config.embedding, &model_dir)
+        let embedder = Embedder::cached_from_config(&config.embedding, &model_dir)
+            .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
         let mut search = HybridSearch::new(embedder, vector_store, config.search.semantic_weight);
@@ -2915,7 +2922,8 @@ impl BobbinMcpServer {
 
         let model_dir =
             Config::model_cache_dir().map_err(|e| McpError::internal_error(e.to_string(), None))?;
-        let embedder = Embedder::from_config(&config.embedding, &model_dir)
+        let embedder = Embedder::cached_from_config(&config.embedding, &model_dir)
+            .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
         // Build language filter for archive chunks only

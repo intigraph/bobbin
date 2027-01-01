@@ -42,8 +42,22 @@ memory-usage-demo before after="working":
 test-eval:
     cd eval && python3 -m pytest tests/ scorer/test_scorer.py -q
 
+# Check tracked callers, including tests, against the forge provider boundary.
+check-forge:
+    python3 scripts/forge_lint.py --provider-dir src/forge
+
+# The provider uses only std, so exercise it offline without building the server.
+test-forge: check-forge
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tmp=$(mktemp -d "$PWD/.forge-test.XXXXXXXX")
+    trap 'rm -rf "$tmp"' EXIT
+    rustc --edition=2021 --test src/forge/mod.rs -o "$tmp/tests"
+    HOME="$tmp" "$tmp/tests"
+    HOME="$tmp" python3 -B scripts/test-forge-lint.py
+
 # Type check and pre-commit hooks (quiet by default, use verbose=true for full output)
-check:
+check: check-forge
     cargo check {{cargo_flags}} {{cargo_features}}
     pre-commit run --all-files
     bash scripts/check-file-size.sh --all

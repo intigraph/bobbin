@@ -21,6 +21,76 @@ until release-please cuts the section.
 
 [#62]: https://github.com/scbrown/bobbin/issues/62
 
+## [0.39.2](https://github.com/intigraph/bobbin/compare/v0.39.1...v0.39.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **access:** match role rules against the stored repository ([#287](https://github.com/intigraph/bobbin/issues/287)) ([5b96bef](https://github.com/intigraph/bobbin/commit/5b96befbde4ee4e3c62936807d91ca657870b43c))
+* **search:** share HTTP and MCP query limits and avoid full index stats scans ([#288](https://github.com/intigraph/bobbin/issues/288)) ([13958df](https://github.com/intigraph/bobbin/commit/13958df81954297e4148d0e796b089b95a3a69bb))
+
+## [0.39.1](https://github.com/intigraph/bobbin/compare/v0.39.0...v0.39.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **ui:** improve excluded filter contrast in the opt-in Rikuy skin ([#284](https://github.com/intigraph/bobbin/issues/284)) ([6e78439](https://github.com/intigraph/bobbin/commit/6e78439734c8f7ec4652626d6db27d2a43c6c554))
+
+## [0.39.0](https://github.com/intigraph/bobbin/compare/v0.38.7...v0.39.0) (2026-12-24)
+
+
+### Features
+
+* **ui:** opt-in themed skin for search controls and results ([#283](https://github.com/intigraph/bobbin/issues/283)) ([39d4dc1](https://github.com/intigraph/bobbin/commit/39d4dc1277bf4289e93616dec04dd5f02e7b36cc))
+
+
+### Bug Fixes
+
+* **storage:** outlast concurrent deletes when compacting ([#281](https://github.com/intigraph/bobbin/issues/281)) ([8c29aa9](https://github.com/intigraph/bobbin/commit/8c29aa9479c9c228c4b847c72e247e8d1347b411))
+
+## [0.38.7](https://github.com/intigraph/bobbin/compare/v0.38.6...v0.38.7) (2026-12-23)
+
+
+### Bug Fixes
+
+* **release:** wait long enough for a queued repository pendant ([#279](https://github.com/intigraph/bobbin/issues/279)) ([b67cd78](https://github.com/intigraph/bobbin/commit/b67cd78dced03c3b911bb47c4d6476b242ecc2a6))
+
+## [0.38.6](https://github.com/intigraph/bobbin/compare/v0.38.5...v0.38.6) (2026-12-23)
+
+
+### Bug Fixes
+
+* **release:** warn and skip apt dispatch when the token is missing ([#277](https://github.com/intigraph/bobbin/issues/277)) ([f72b683](https://github.com/intigraph/bobbin/commit/f72b6832c211e7d38edec3e021930cfc106de2b1))
+
+## [0.38.5](https://github.com/intigraph/bobbin/compare/v0.38.4...v0.38.5) (2026-12-23)
+
+
+### Bug Fixes
+
+* **seeds:** authenticate board reads with a refresh-scoped owner token ([#276](https://github.com/intigraph/bobbin/issues/276)) ([d3bff54](https://github.com/intigraph/bobbin/commit/d3bff546ee63b17875ded307c101857194d34435))
+* **seeds:** scope board queries and reset refresh cursors on owner changes ([#274](https://github.com/intigraph/bobbin/issues/274)) ([594bb4c](https://github.com/intigraph/bobbin/commit/594bb4c02f57096d1ac1ae3ddd3c556ff2be8839))
+
+## [0.38.4](https://github.com/intigraph/bobbin/compare/v0.38.3...v0.38.4) (2026-12-20)
+
+
+### Bug Fixes
+
+* **context:** proxy bobbin context through --server ([#271](https://github.com/intigraph/bobbin/issues/271)) ([1a96801](https://github.com/intigraph/bobbin/commit/1a968018a01f8e7d985ced93930e685e8119c651))
+
+## [0.38.3](https://github.com/intigraph/bobbin/compare/v0.38.2...v0.38.3) (2026-12-13)
+
+
+### Bug Fixes
+
+* **pendant:** publish no aliases and no operational directive ([#265](https://github.com/intigraph/bobbin/issues/265)) ([42c6890](https://github.com/intigraph/bobbin/commit/42c68901a5440b018d522fe3356fb30a93e98366))
+
+## [0.38.2](https://github.com/intigraph/bobbin/compare/v0.38.1...v0.38.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* keep HTTP and MCP responsive during index bursts ([#263](https://github.com/intigraph/bobbin/issues/263)) ([5f40ed1](https://github.com/intigraph/bobbin/commit/5f40ed170333b9a53b5dcab245dff861b571fa5b))
+
 ## [0.38.1](https://github.com/intigraph/bobbin/compare/v0.38.0...v0.38.1) (2026-11-28)
 
 

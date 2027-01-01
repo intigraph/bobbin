@@ -8,6 +8,7 @@ mod cli;
 mod commands;
 pub mod config;
 mod errors;
+mod forge;
 mod gpu_runtime;
 mod http;
 mod index;
@@ -24,11 +25,13 @@ mod operational_metrics;
 /// asked for) — what makes retrieval cumulative rather than per-prompt.
 pub mod plate;
 mod primer;
+mod process_metrics;
 pub mod reactions;
 mod read_path;
 mod runtime_check;
 mod runtime_config;
 mod search;
+mod serving;
 mod storage;
 pub mod tags;
 /// Governed path-boundary policies ("tripwires"), surfaced in injected context

@@ -14,6 +14,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use super::super::{bad_request, internal_error, open_vector_store, AppState, ErrorBody};
+use super::PathOwners;
 
 #[derive(Deserialize)]
 pub(crate) struct DepsParams {
@@ -61,25 +62,31 @@ pub(crate) async fn deps(
     let show_dependents = reverse || both;
 
     let access = super::super::resolve_filter(&state, params.role.as_deref());
-    if !access.is_path_allowed(&params.file) {
+    let vector_store = open_vector_store(&state).await.map_err(internal_error)?;
+    let owners = PathOwners::lookup(&vector_store, &access, &[&params.file])
+        .await
+        .map_err(internal_error)?;
+    if !owners.allow(&access, &params.file) {
         return Err(bad_request(format!(
             "File not found in index: {}",
             params.file
         )));
     }
 
-    let vector_store = open_vector_store(&state).await.map_err(internal_error)?;
-
     let imports = if show_imports {
         let deps = vector_store
             .get_dependencies(&params.file)
             .await
             .map_err(|e| internal_error(e.into()))?;
+        let paths: Vec<&str> = deps.iter().map(|d| d.file_b.as_str()).collect();
+        let owners = PathOwners::lookup(&vector_store, &access, &paths)
+            .await
+            .map_err(internal_error)?;
         Some(
             deps.into_iter()
                 // An unresolved import is a bare statement, not a path, so it
                 // cannot leak a file the role may not see; a resolved one can.
-                .filter(|d| !d.resolved || access.is_path_allowed(&d.file_b))
+                .filter(|d| !d.resolved || owners.allow(&access, &d.file_b))
                 .map(|d| DependencyItem {
                     path: if d.resolved {
                         d.file_b
@@ -101,9 +108,13 @@ pub(crate) async fn deps(
             .get_dependents(&params.file)
             .await
             .map_err(|e| internal_error(e.into()))?;
+        let paths: Vec<&str> = deps.iter().map(|d| d.file_a.as_str()).collect();
+        let owners = PathOwners::lookup(&vector_store, &access, &paths)
+            .await
+            .map_err(internal_error)?;
         Some(
             deps.into_iter()
-                .filter(|d| access.is_path_allowed(&d.file_a))
+                .filter(|d| owners.allow(&access, &d.file_a))
                 .map(|d| DependencyItem {
                     path: d.file_a,
                     dep_type: d.dep_type,

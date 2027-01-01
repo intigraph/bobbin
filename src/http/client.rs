@@ -4,7 +4,23 @@
 //! a remote Bobbin HTTP server instead of opening local stores.
 
 use anyhow::{Context, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+
+/// Query parameters for [`Client::context_query`].
+pub struct ContextQuery<'a> {
+    pub query: &'a str,
+    pub budget: usize,
+    pub depth: u32,
+    pub max_coupled: usize,
+    pub limit: usize,
+    pub coupling_threshold: Option<f32>,
+    pub repo: Option<&'a str>,
+    pub role: &'a str,
+    pub tags: &'a [String],
+    pub exclude_tags: &'a [String],
+    pub semantic_weight: Option<f32>,
+    pub doc_demotion: Option<f32>,
+}
 
 /// HTTP client that proxies CLI commands to a remote Bobbin server.
 pub struct Client {
@@ -106,7 +122,7 @@ pub struct GrepMatchingLine {
 }
 
 /// Response from the /context endpoint
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 pub struct ContextResponse {
     pub query: String,
     pub budget: ContextBudgetInfo,
@@ -114,13 +130,13 @@ pub struct ContextResponse {
     pub summary: ContextSummaryOutput,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 pub struct ContextBudgetInfo {
     pub max_lines: usize,
     pub used_lines: usize,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 pub struct ContextFileOutput {
     pub path: String,
     pub language: String,
@@ -134,7 +150,7 @@ pub struct ContextFileOutput {
     pub repo: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 pub struct ContextChunkOutput {
     pub name: Option<String>,
     pub chunk_type: String,
@@ -145,7 +161,7 @@ pub struct ContextChunkOutput {
     pub content: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 pub struct ContextSummaryOutput {
     pub total_files: usize,
     pub total_chunks: usize,
@@ -552,6 +568,38 @@ impl Client {
         }
         if let Some(rw) = recency_weight {
             params.push(("recency_weight", rw.to_string()));
+        }
+        self.get_json(&url, &params).await
+    }
+
+    /// Assemble context with tag filters, for `bobbin context --server`.
+    pub async fn context_query(&self, q: &ContextQuery<'_>) -> Result<ContextResponse> {
+        let url = format!("{}/context", self.base_url);
+        let mut params: Vec<(&str, String)> = vec![
+            ("q", q.query.to_string()),
+            ("budget", q.budget.to_string()),
+            ("depth", q.depth.to_string()),
+            ("max_coupled", q.max_coupled.to_string()),
+            ("limit", q.limit.to_string()),
+            ("role", q.role.to_string()),
+        ];
+        if let Some(ct) = q.coupling_threshold {
+            params.push(("coupling_threshold", ct.to_string()));
+        }
+        if let Some(r) = q.repo {
+            params.push(("repo", r.to_string()));
+        }
+        if !q.tags.is_empty() {
+            params.push(("tag", q.tags.join(",")));
+        }
+        if !q.exclude_tags.is_empty() {
+            params.push(("exclude_tag", q.exclude_tags.join(",")));
+        }
+        if let Some(sw) = q.semantic_weight {
+            params.push(("semantic_weight", sw.to_string()));
+        }
+        if let Some(dd) = q.doc_demotion {
+            params.push(("doc_demotion", dd.to_string()));
         }
         self.get_json(&url, &params).await
     }

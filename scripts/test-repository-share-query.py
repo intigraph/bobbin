@@ -36,14 +36,12 @@ def public(node):
 
 
 def published(triples):
-    """Rename subjects and non-class objects, and link each renamed subject back."""
+    """Rename subjects and non-class objects without former-name aliases."""
     out = set()
     for s, p, o in triples:
         new = public(s)
         obj = o if p == RDF.type or not isinstance(o, URIRef) else public(o)
         out.add((new, p, obj))
-        if new != s:
-            out.add((new, OWL_NS.sameAs, s))
     return out
 
 
@@ -76,6 +74,27 @@ class RepositoryQuery(unittest.TestCase):
             source.add(triple)
         result = set(source.query(QUERY).graph)
         self.assertEqual(result, published(expected))
+
+    def test_operational_directive_is_not_repository_payload(self):
+        source = Graph()
+        directive = A["repo-embedded-knowledge-databases-directive-2026-09-03"]
+        repo, doc = A["repo_bobbin"], DOC["README.md"]
+        expected = {(repo, RDF.type, A.GitRepo),
+                    (repo, RDFS.label, Literal("Repository")),
+                    (doc, A.filePath, Literal("README.md"))}
+        for triple in expected | {
+            (directive, RDF.type, A.Directive),
+            (directive, RDFS.label, Literal("Operational instruction")),
+            (directive, A.issuedBy, Literal("Operator")),
+            (directive, A.applies_to, repo),
+            (doc, RDFS.seeAlso, directive),
+        }:
+            source.add(triple)
+        self.assertEqual(set(source.query(QUERY).graph), published(expected))
+
+    def test_build_context_carries_no_operational_directive(self):
+        text = (Path(__file__).resolve().parents[1] / "scripts/build-repository-share.py").read_text()
+        self.assertNotIn("a aegis:Directive", text)
 
     def test_ideas_and_sssom_records_survive_without_identity_knots(self):
         source = Graph()
@@ -153,13 +172,13 @@ class RepositoryQuery(unittest.TestCase):
         self.assertIn((new, RDF.type, A.Document), result)
         self.assertIn((new, RDFS.seeAlso, URIRef(W3ID + "quipu/id/doc/README.md")), result)
         self.assertIn((new, A.mentions, literal), result)
-        self.assertIn((new, OWL_NS.sameAs, own), result)
+        self.assertNotIn((new, OWL_NS.sameAs, own), result)
         for s, p, o in result:
             self.assertFalse(str(s).startswith(str(A)), s)
             if p not in (OWL_NS.sameAs, RDF.type) and isinstance(o, URIRef):
                 self.assertFalse(str(o).startswith(str(A)), o)
 
-    def test_build_admits_only_exact_former_name_links(self):
+    def test_build_refuses_every_former_name_alias(self):
         spec = importlib.util.spec_from_file_location(
             "share_builder", Path(__file__).resolve().parents[1] / "scripts/build-repository-share.py")
         builder = importlib.util.module_from_spec(spec)
@@ -172,9 +191,12 @@ class RepositoryQuery(unittest.TestCase):
         same = "<http://www.w3.org/2002/07/owl#sameAs>"
         with tempfile.TemporaryDirectory() as work:
             export = Path(work) / "export.nt"
-            export.write_bytes(source.query(QUERY).graph.serialize(format="nt", encoding="utf-8"))
-            self.assertEqual(builder.verify_former_names(export), 1)
+            result = source.query(QUERY).graph
+            self.assertFalse(any(p == OWL_NS.sameAs for _, p, _ in result))
+            export.write_bytes(result.serialize(format="nt", encoding="utf-8"))
+            self.assertEqual(builder.verify_public_names(export), 1)
             refused = {
+                "exact former name": f"<{new}> {same} <{own}> .",
                 "arbitrary": f"<{new}> {same} <https://example.org/other> .",
                 "mismatched path": f"<{new}> {same} <{A}doc/bobbin/OTHER.md> .",
                 "other repository": f"<{new}> {same} <{A}doc/quipu/README.md> .",
@@ -186,7 +208,7 @@ class RepositoryQuery(unittest.TestCase):
                 with self.subTest(name=name):
                     export.write_text(line + "\n")
                     with self.assertRaises(ValueError):
-                        builder.verify_former_names(export)
+                        builder.verify_public_names(export)
 
 if __name__ == '__main__':
     unittest.main()
